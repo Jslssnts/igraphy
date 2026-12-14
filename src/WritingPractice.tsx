@@ -9,8 +9,9 @@ export interface Point {
 export interface WritingPracticeProps {
     letter: LetterData | LetterDefinition;
     showGuides?: boolean;
-    onComplete?: () => void;
+    onComplete?: (finalAccuracy?: number) => void;
     onStrokeError?: () => void;
+    onAccuracyChange?: (accuracy: number) => void;
 }
 
 export interface WritingPracticeRef {
@@ -19,25 +20,57 @@ export interface WritingPracticeRef {
 
 const CANVAS_SIZE = 420;
 const STROKE_WIDTH = 34;
-const MAX_DEVIATION_DISTANCE = 48; // Distancia máxima antes de marcar error
-const COMPLETION_THRESHOLD = 0.82; // Porcentaje mínimo del trazo recorrido
+const MAX_DEVIATION_DISTANCE = 52; // Distancia máxima permitida antes de marcar error
+const END_POINT_TOLERANCE = 55; // Margen permitido al levantar el dedo al final del trazo
+const COMPLETION_THRESHOLD = 0.78; // Porcentaje mínimo del trazo recorrido
+const ARROW_SPACING = 38; // Separación en píxeles entre flechas a lo largo del trazo
 
 function getDistance(p1: Point, p2: Point): number {
     return Math.hypot(p1.x - p2.x, p1.y - p2.y);
 }
 
-function getMinDistanceToStroke(point: Point, strokePoints: Point[]): { minDist: number; closestIndex: number } {
+// Distancia mínima global al trazo (para comprobar desvío y precisión)
+function getGlobalMinDistance(point: Point, strokePoints: Point[]): number {
     let minDist = Infinity;
-    let closestIndex = 0;
-
     for (let i = 0; i < strokePoints.length; i++) {
         const d = getDistance(point, strokePoints[i]);
         if (d < minDist) {
             minDist = d;
-            closestIndex = i;
         }
     }
-    return { minDist, closestIndex };
+    return minDist;
+}
+
+// Convierte la distancia (0 px .. MAX_DEVIATION_DISTANCE px) en un porcentaje 0..100
+function distanceToPointScore(distance: number): number {
+    const clamped = Math.min(Math.max(distance, 0), MAX_DEVIATION_DISTANCE);
+    if (clamped <= 5) return 100;
+    const effectiveRange = MAX_DEVIATION_DISTANCE - 5;
+    return Math.round(100 * (1 - (clamped - 5) / effectiveRange));
+}
+
+// Busca el punto más cercano avanzando secuencialmente desde `currentProgressIndex`
+function findSequentialProgressIndex(
+    point: Point,
+    strokePoints: Point[],
+    currentProgressIndex: number
+): number {
+    const lookAheadWindow = Math.max(15, Math.ceil(strokePoints.length * 0.35));
+    const startIdx = Math.max(0, currentProgressIndex - 2);
+    const endIdx = Math.min(strokePoints.length - 1, currentProgressIndex + lookAheadWindow);
+
+    let bestIdx = currentProgressIndex;
+    let minDist = Infinity;
+
+    for (let i = startIdx; i <= endIdx; i++) {
+        const d = getDistance(point, strokePoints[i]);
+        if (d < minDist) {
+            minDist = d;
+            bestIdx = i;
+        }
+    }
+
+    return Math.max(currentProgressIndex, bestIdx);
 }
 
 // Convierte cada cadena SVG `d` en una secuencia densa de puntos {x, y}
@@ -57,8 +90,24 @@ function sampleSvgPath(d: string, step = 4): Point[] {
     return points;
 }
 
+// Dibuja una flecha orientada en una posición y ángulo concretos
+function drawDirectionArrow(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, color: string) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(8, 0);
+    ctx.lineTo(-6, -5.5);
+    ctx.lineTo(-2.5, 0);
+    ctx.lineTo(-6, 5.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+}
+
 export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticeProps>(
-    ({ letter, showGuides = true, onComplete, onStrokeError }, ref) => {
+    ({ letter, showGuides = true, onComplete, onStrokeError, onAccuracyChange }, ref) => {
         const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
         const [currentStrokeIndex, setCurrentStrokeIndex] = useState<number>(0);
@@ -66,9 +115,22 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
         const [activeUserPoints, setActiveUserPoints] = useState<Point[]>([]);
         const [isDrawing, setIsDrawing] = useState<boolean>(false);
         const [hasError, setHasError] = useState<boolean>(false);
-        const [coveredIndices, setCoveredIndices] = useState<Set<number>>(new Set());
 
-        // Extrae las cadenas SVG `d` tanto si recibe LetterData (traces) como LetterDefinition (paths)
+        // Guardamos los callbacks en refs para evitar que cambios de referencia reinicien el lienzo
+        const onAccuracyChangeRef = useRef(onAccuracyChange);
+        onAccuracyChangeRef.current = onAccuracyChange;
+
+        const onStrokeErrorRef = useRef(onStrokeError);
+        onStrokeErrorRef.current = onStrokeError;
+
+        const onCompleteRef = useRef(onComplete);
+        onCompleteRef.current = onComplete;
+
+        // Refs para rastrear el progreso secuencial y las puntuaciones acumuladas sin latencia
+        const progressIndexRef = useRef<number>(0);
+        const completedScoresRef = useRef<number[]>([]);
+        const activePointScoresRef = useRef<number[]>([]);
+
         const rawPathStrings = useMemo(() => {
             if (!letter) return [];
             if ('traces' in letter && Array.isArray(letter.traces)) {
@@ -80,23 +142,41 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             return [];
         }, [letter]);
 
-        // Puntos muestreados para cada trazo de la letra
         const sampledStrokes = useMemo(() => {
             return rawPathStrings.map((d) => sampleSvgPath(d, 4));
         }, [rawPathStrings]);
 
+        const calculateOverallAccuracy = useCallback((): number => {
+            const completed = completedScoresRef.current;
+            const activeScores = activePointScoresRef.current;
+
+            const allStrokeAverages = [...completed];
+            if (activeScores.length > 0) {
+                const activeAvg = activeScores.reduce((acc, v) => acc + v, 0) / activeScores.length;
+                allStrokeAverages.push(activeAvg);
+            }
+
+            if (allStrokeAverages.length === 0) return 100;
+            const total = allStrokeAverages.reduce((acc, v) => acc + v, 0) / allStrokeAverages.length;
+            return Math.round(total);
+        }, []);
+
+        // Sin dependencias de callbacks: solo reinicia cuando cambia la letra o se llama a reset()
         const resetPractice = useCallback(() => {
             setCurrentStrokeIndex(0);
             setCompletedStrokes([]);
             setActiveUserPoints([]);
             setIsDrawing(false);
             setHasError(false);
-            setCoveredIndices(new Set());
+            progressIndexRef.current = 0;
+            completedScoresRef.current = [];
+            activePointScoresRef.current = [];
+            onAccuracyChangeRef.current?.(100);
         }, []);
 
         useImperativeHandle(ref, () => ({
             reset: resetPractice,
-        }));
+        }), [resetPractice]);
 
         useEffect(() => {
             resetPractice();
@@ -125,9 +205,9 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             ctx.restore();
 
             // 2. Silueta base de todos los trazos SVG de la letra
-            rawPathStrings.forEach((d) => {
+            rawPathStrings.forEach((d, idx) => {
                 ctx.save();
-                ctx.strokeStyle = '#cbd5e1';
+                ctx.strokeStyle = idx === currentStrokeIndex && showGuides ? '#cbd5e1' : '#e2e8f0';
                 ctx.lineWidth = STROKE_WIDTH;
                 ctx.lineCap = 'round';
                 ctx.lineJoin = 'round';
@@ -152,7 +232,49 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 ctx.restore();
             });
 
-            // 4. Trazo en curso del usuario (azul normal o rojo si se salió del camino)
+            // 4. Guías completas (línea guía + flechas a lo largo de todo el trazo)
+            if (showGuides && currentStrokeIndex < sampledStrokes.length) {
+                const activeTargetStroke = sampledStrokes[currentStrokeIndex];
+                const activeRawPath = rawPathStrings[currentStrokeIndex];
+                const guideColor = hasError ? '#dc2626' : '#f59e0b';
+
+                if (activeTargetStroke && activeTargetStroke.length >= 2 && activeRawPath) {
+                    ctx.save();
+                    ctx.strokeStyle = hasError ? 'rgba(220, 38, 38, 0.45)' : 'rgba(245, 158, 11, 0.55)';
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([6, 6]);
+                    ctx.lineCap = 'round';
+                    ctx.stroke(new Path2D(activeRawPath));
+                    ctx.restore();
+
+                    let accumulatedDist = 0;
+                    let nextArrowTarget = 26;
+
+                    for (let i = 1; i < activeTargetStroke.length; i++) {
+                        const prevPt = activeTargetStroke[i - 1];
+                        const currPt = activeTargetStroke[i];
+                        const segDist = getDistance(prevPt, currPt);
+                        accumulatedDist += segDist;
+
+                        const remainingSamples = activeTargetStroke.length - 1 - i;
+                        if (accumulatedDist >= nextArrowTarget && remainingSamples >= 2) {
+                            const lookBack = activeTargetStroke[Math.max(0, i - 2)];
+                            const lookAhead = activeTargetStroke[Math.min(activeTargetStroke.length - 1, i + 2)];
+                            const angle = Math.atan2(lookAhead.y - lookBack.y, lookAhead.x - lookBack.x);
+
+                            drawDirectionArrow(ctx, currPt.x, currPt.y, angle, guideColor);
+                            nextArrowTarget += ARROW_SPACING;
+                        }
+                    }
+
+                    const endPt = activeTargetStroke[activeTargetStroke.length - 1];
+                    const beforeEndPt = activeTargetStroke[Math.max(0, activeTargetStroke.length - 4)];
+                    const endAngle = Math.atan2(endPt.y - beforeEndPt.y, endPt.x - beforeEndPt.x);
+                    drawDirectionArrow(ctx, endPt.x, endPt.y, endAngle, guideColor);
+                }
+            }
+
+            // 5. Trazo en curso del usuario (azul normal o rojo si se salió)
             if (activeUserPoints.length > 1) {
                 ctx.save();
                 ctx.strokeStyle = hasError ? '#dc2626' : '#2563eb';
@@ -168,44 +290,25 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 ctx.restore();
             }
 
-            // 5. Guías (círculo y flecha) ÚNICAMENTE para el trazo activo actual
+            // 6. Círculo numerado de inicio
             if (showGuides && currentStrokeIndex < sampledStrokes.length) {
                 const activeTargetStroke = sampledStrokes[currentStrokeIndex];
-                if (activeTargetStroke && activeTargetStroke.length >= 2) {
+                if (activeTargetStroke && activeTargetStroke.length >= 1) {
                     const start = activeTargetStroke[0];
-                    const lookAhead = activeTargetStroke[Math.min(4, activeTargetStroke.length - 1)];
-                    const angle = Math.atan2(lookAhead.y - start.y, lookAhead.x - start.x);
-
-                    // Círculo de inicio
                     ctx.save();
                     ctx.fillStyle = hasError ? '#dc2626' : '#f59e0b';
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2.5;
                     ctx.beginPath();
                     ctx.arc(start.x, start.y, 14, 0, Math.PI * 2);
                     ctx.fill();
+                    ctx.stroke();
 
                     ctx.fillStyle = '#ffffff';
                     ctx.font = 'bold 14px sans-serif';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
                     ctx.fillText(String(currentStrokeIndex + 1), start.x, start.y);
-                    ctx.restore();
-
-                    // Flecha de dirección junto al círculo de inicio
-                    const arrowDist = 28;
-                    const arrowX = start.x + Math.cos(angle) * arrowDist;
-                    const arrowY = start.y + Math.sin(angle) * arrowDist;
-
-                    ctx.save();
-                    ctx.translate(arrowX, arrowY);
-                    ctx.rotate(angle);
-                    ctx.fillStyle = hasError ? '#dc2626' : '#f59e0b';
-                    ctx.beginPath();
-                    ctx.moveTo(10, 0);
-                    ctx.lineTo(-7, -7);
-                    ctx.lineTo(-3, 0);
-                    ctx.lineTo(-7, 7);
-                    ctx.closePath();
-                    ctx.fill();
                     ctx.restore();
                 }
             }
@@ -231,13 +334,16 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
 
             const distToStart = getDistance(pt, targetStroke[0]);
 
-            // Solo permite iniciar el trazo si toca cerca del círculo de inicio actual
             if (distToStart <= MAX_DEVIATION_DISTANCE) {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 setHasError(false);
                 setIsDrawing(true);
                 setActiveUserPoints([pt]);
-                setCoveredIndices(new Set([0]));
+                progressIndexRef.current = findSequentialProgressIndex(pt, targetStroke, 0);
+
+                const minDist = getGlobalMinDistance(pt, targetStroke);
+                activePointScoresRef.current = [distanceToPointScore(minDist)];
+                onAccuracyChangeRef.current?.(calculateOverallAccuracy());
             }
         };
 
@@ -246,25 +352,29 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
 
             const pt = getCanvasCoordinates(e);
             const targetStroke = sampledStrokes[currentStrokeIndex];
-            const { minDist, closestIndex } = getMinDistanceToStroke(pt, targetStroke);
+            const minDist = getGlobalMinDistance(pt, targetStroke);
 
             // Si se aleja demasiado de la letra: cambia a rojo, se detiene y llama al callback de error
             if (minDist > MAX_DEVIATION_DISTANCE) {
                 setHasError(true);
                 setIsDrawing(false);
                 setActiveUserPoints((prev) => [...prev, pt]);
-                if (onStrokeError) {
-                    onStrokeError();
-                }
+                activePointScoresRef.current.push(0);
+                onAccuracyChangeRef.current?.(calculateOverallAccuracy());
+                onStrokeErrorRef.current?.();
                 return;
             }
 
+            progressIndexRef.current = findSequentialProgressIndex(
+                pt,
+                targetStroke,
+                progressIndexRef.current
+            );
+
+            activePointScoresRef.current.push(distanceToPointScore(minDist));
+            onAccuracyChangeRef.current?.(calculateOverallAccuracy());
+
             setActiveUserPoints((prev) => [...prev, pt]);
-            setCoveredIndices((prev) => {
-                const nextSet = new Set(prev);
-                nextSet.add(closestIndex);
-                return nextSet;
-            });
         };
 
         const handlePointerUp = () => {
@@ -274,27 +384,44 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             if (hasError || currentStrokeIndex >= sampledStrokes.length) return;
 
             const targetStroke = sampledStrokes[currentStrokeIndex];
-            const coverageRatio = coveredIndices.size / targetStroke.length;
+            const totalSegments = Math.max(1, targetStroke.length - 1);
+            const progressRatio = progressIndexRef.current / totalSegments;
+
             const lastUserPoint = activeUserPoints[activeUserPoints.length - 1];
             const targetEndPoint = targetStroke[targetStroke.length - 1];
-            const reachedEnd = lastUserPoint && getDistance(lastUserPoint, targetEndPoint) <= MAX_DEVIATION_DISTANCE;
+            const reachedEnd =
+                lastUserPoint && getDistance(lastUserPoint, targetEndPoint) <= END_POINT_TOLERANCE;
 
-            if (coverageRatio >= COMPLETION_THRESHOLD && reachedEnd) {
+            if (progressRatio >= COMPLETION_THRESHOLD && reachedEnd) {
+                const strokeAvg =
+                    activePointScoresRef.current.length > 0
+                        ? activePointScoresRef.current.reduce((acc, v) => acc + v, 0) /
+                        activePointScoresRef.current.length
+                        : 100;
+
+                completedScoresRef.current = [...completedScoresRef.current, strokeAvg];
+                activePointScoresRef.current = [];
+
+                const currentOverall = calculateOverallAccuracy();
+                onAccuracyChangeRef.current?.(currentOverall);
+
                 const nextCompleted = [...completedStrokes, activeUserPoints];
                 setCompletedStrokes(nextCompleted);
                 setActiveUserPoints([]);
-                setCoveredIndices(new Set());
+                progressIndexRef.current = 0;
 
                 const nextIndex = currentStrokeIndex + 1;
                 setCurrentStrokeIndex(nextIndex);
 
-                if (nextIndex >= sampledStrokes.length && onComplete) {
-                    onComplete();
+                if (nextIndex >= sampledStrokes.length) {
+                    onCompleteRef.current?.(currentOverall);
                 }
             } else {
-                // Si levantó el dedo antes de terminar el trazo, reinicia ese trazo
+                // Si levantó el dedo antes de terminar el trazo, reinicia el intento actual
                 setActiveUserPoints([]);
-                setCoveredIndices(new Set());
+                progressIndexRef.current = 0;
+                activePointScoresRef.current = [];
+                onAccuracyChangeRef.current?.(calculateOverallAccuracy());
             }
         };
 
@@ -311,8 +438,8 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                     touchAction: 'none',
                     cursor: 'crosshair',
                     display: 'block',
-                    maxWidth: '100%',
-                    height: 'auto',
+                    width: '100%',
+                    height: '100%',
                 }}
             />
         );

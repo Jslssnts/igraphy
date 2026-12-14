@@ -10,6 +10,8 @@ export const PracticeScreen: React.FC = () => {
   const [showGuides, setShowGuides] = useState<boolean>(true);
   const [showConfetti, setShowConfetti] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [accuracy, setAccuracy] = useState<number>(100);
+  const [isLetterCompleted, setIsLetterCompleted] = useState<boolean>(false);
 
   const practiceRef = useRef<WritingPracticeRef>(null);
   const toastTimeoutRef = useRef<number | null>(null);
@@ -21,6 +23,8 @@ export const PracticeScreen: React.FC = () => {
     setCurrentIndex(0);
     setShowConfetti(false);
     setToastMessage(null);
+    setIsLetterCompleted(false);
+    setAccuracy(100);
   }, [selectedCategory]);
 
   // Callback preparado para reproducir el sonido de error y mostrar la caja emergente
@@ -36,31 +40,45 @@ export const PracticeScreen: React.FC = () => {
     }, 3000);
   };
 
-  const handleComplete = () => {
+  const handleComplete = (finalAccuracy?: number) => {
+    if (typeof finalAccuracy === 'number') {
+      setAccuracy(finalAccuracy);
+    }
+    setIsLetterCompleted(true);
     setShowConfetti(true);
   };
 
   const handleNext = () => {
     setShowConfetti(false);
     setToastMessage(null);
+    setIsLetterCompleted(false);
+    setAccuracy(100);
     setCurrentIndex((prev) => (prev + 1) % currentLetters.length);
   };
 
   const handlePrev = () => {
     setShowConfetti(false);
     setToastMessage(null);
+    setIsLetterCompleted(false);
+    setAccuracy(100);
     setCurrentIndex((prev) => (prev - 1 + currentLetters.length) % currentLetters.length);
   };
 
   const handleClear = () => {
     setShowConfetti(false);
     setToastMessage(null);
+    setIsLetterCompleted(false);
+    setAccuracy(100);
     practiceRef.current?.reset();
   };
 
   if (!currentLetter) {
     return null;
   }
+
+  // Color dinámico según el nivel de precisión
+  const accuracyStatusClass =
+    accuracy >= 80 ? 'high' : accuracy >= 50 ? 'medium' : 'low';
 
   return (
     <div className="practice-screen">
@@ -96,6 +114,17 @@ export const PracticeScreen: React.FC = () => {
       </header>
 
       <main className="practice-main">
+        {/* Caja flotante arriba a la derecha con el % de precisión */}
+        <div
+          className={`accuracy-badge ${accuracyStatusClass} ${isLetterCompleted ? 'completed' : ''}`}
+          aria-live="polite"
+        >
+          <span className="accuracy-label">
+            {isLetterCompleted ? 'Precisión conseguida' : 'Precisión'}
+          </span>
+          <span className="accuracy-value">{accuracy}%</span>
+        </div>
+
         <button className="nav-arrow prev" onClick={handlePrev} aria-label="Letra anterior">
           &#8592;
         </button>
@@ -107,6 +136,9 @@ export const PracticeScreen: React.FC = () => {
             showGuides={showGuides}
             onComplete={handleComplete}
             onStrokeError={handleStrokeError}
+            onAccuracyChange={(newAcc) => {
+              setAccuracy(newAcc);
+            }}
           />
         </div>
 
@@ -124,6 +156,8 @@ export const PracticeScreen: React.FC = () => {
               onClick={() => {
                 setShowConfetti(false);
                 setToastMessage(null);
+                setIsLetterCompleted(false);
+                setAccuracy(100);
                 setCurrentIndex(idx);
               }}
             >
