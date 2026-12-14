@@ -1,0 +1,347 @@
+.editor-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 65px);
+  padding: 1.25rem 2rem;
+  background-color: #f8fafc;
+  font-family: system-ui, -apple-system, sans-serif;
+  color: #0f172a;
+}
+
+.editor-header-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.25rem;
+  background-color: #ffffff;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  margin-bottom: 1rem;
+}
+
+.editor-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.editor-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0;
+  color: #0f172a;
+}
+
+.editor-subtitle {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.editor-letter-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.editor-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.editor-select,
+.editor-text-input {
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background-color: #f8fafc;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #0f172a;
+  min-block-size: 2.15rem;
+}
+
+.editor-text-input {
+  width: 6rem;
+  background-color: #ffffff;
+}
+
+.editor-select:focus-visible,
+.editor-text-input:focus-visible,
+.editor-btn:focus-visible,
+.editor-toolbar-btn:focus-visible,
+.editor-canvas:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.editor-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.editor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-inline-size: 24px;
+  min-block-size: 34px;
+  padding: 0.4rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background-color: #f8fafc;
+  color: #334155;
+}
+
+.editor-btn-primary {
+  background-color: #2563eb;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+.editor-btn-success {
+  background-color: #10b981;
+  color: #ffffff;
+  border-color: #059669;
+}
+
+.editor-btn-dark {
+  background-color: #1e293b;
+  color: #e2e8f0;
+  border-color: #475569;
+}
+
+.editor-btn-danger {
+  background-color: #fff1f2;
+  color: #e11d48;
+  border-color: #fecdd3;
+}
+
+.editor-btn[aria-disabled="true"],
+.editor-toolbar-btn[aria-disabled="true"] {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.editor-workspace {
+  display: flex;
+  gap: 1.5rem;
+  flex: 1;
+  align-items: flex-start;
+}
+
+.editor-canvas-panel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  padding: 1.15rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.editor-canvas-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.editor-badge {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  padding: 0.2rem 0.65rem;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid #bfdbfe;
+}
+
+.editor-badge-new {
+  background-color: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.65rem;
+  margin-bottom: 0.85rem;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.editor-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.editor-toolbar-separator {
+  width: 1px;
+  height: 1.35rem;
+  border-inline-start: 1px solid #cbd5e1;
+  margin-inline: 0.2rem;
+}
+
+.editor-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-inline-size: 24px;
+  min-block-size: 32px;
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.editor-toolbar-btn[aria-pressed="true"] {
+  background-color: #2563eb;
+  color: #ffffff;
+  border-color: #1d4ed8;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.editor-canvas-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #f8fafc;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  padding: 1rem;
+  position: relative;
+}
+
+.editor-canvas-frame {
+  width: 100%;
+  max-width: 540px;
+  aspect-ratio: 1 / 1;
+  position: relative;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+}
+
+.editor-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.editor-canvas-footer {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.editor-sidebar {
+  width: 430px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-height: calc(100vh - 135px);
+  overflow-y: auto;
+  padding-right: 0.35rem;
+}
+
+.editor-status-live {
+  margin: 0;
+  min-height: 1.25rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #047857;
+}
+
+.editor-status-live[data-error="true"] {
+  color: #dc2626;
+}
+
+@media (hover: hover) {
+  .editor-btn:not([aria-disabled="true"]):hover {
+    filter: brightness(0.96);
+  }
+  .editor-toolbar-btn:not([aria-disabled="true"]):not([aria-pressed="true"]):hover {
+    background-color: #f1f5f9;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .editor-btn,
+  .editor-toolbar-btn {
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+}
+
+@media (pointer: coarse) {
+  .editor-btn,
+  .editor-toolbar-btn {
+    min-block-size: 40px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .editor-page {
+    padding: 1rem;
+  }
+  .editor-workspace {
+    flex-direction: column;
+  }
+  .editor-sidebar {
+    width: 100%;
+    max-height: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .editor-toolbar-btn[aria-pressed="true"] {
+    background-color: Highlight;
+    color: HighlightText;
+    border-color: ButtonText;
+  }
+  .editor-toolbar-separator {
+    border-color: ButtonText;
+  }
+}
