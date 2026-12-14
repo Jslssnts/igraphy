@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Letters } from '../letters';
+import { getLettersByCategory } from '../letters';
 import './Editor.css';
 
-// Tipos
-export type LetterType = 'uppercase' | 'lowercase' | 'print' | 'printlower';
+// Tipos alineados con src/letters.ts
+export type LetterType = 'print-uppercase' | 'print-lowercase';
 export type LetterMode = 'defined' | 'new';
 export type CanvasTool = 'select' | 'add';
 
@@ -13,10 +13,6 @@ export interface Point {
 }
 
 export type Segment = Point[];
-
-export interface LetterData {
-  strokes: Segment[];
-}
 
 interface PersistedEditorState {
   letterMode: LetterMode;
@@ -35,8 +31,9 @@ interface HistoryEntry {
   selectedPointIdx: number | null;
 }
 
-const STORAGE_KEY = 'graphy-iedu:editor-state:v1';
+const STORAGE_KEY = 'graphy-iedu:editor-state:v2';
 const MAX_HISTORY = 100;
+const SVG_VIEWBOX_SIZE = 420; // Escala usada en printuppercase.ts y printlowercase.ts
 
 // Paleta de colores para los diferentes trazos
 const SEGMENT_COLORS = [
@@ -50,7 +47,7 @@ const SEGMENT_COLORS = [
   { stroke: '#4f46e5', fill: '#e0e7ff', badge: '#4338ca', border: '#a5b4fc' }, // Índigo
 ];
 
-const VALID_TYPES: LetterType[] = ['uppercase', 'lowercase', 'print', 'printlower'];
+const VALID_TYPES: LetterType[] = ['print-uppercase', 'print-lowercase'];
 
 function toNum(val: number | string, fallback = 0): number {
   if (typeof val === 'number') return Number.isFinite(val) ? val : fallback;
@@ -83,13 +80,63 @@ function distanceToSegmentPx(
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-function cloneDefinedStrokes(type: LetterType, letter: string): Segment[] {
-  const group = Letters[type] as Record<string, { strokes: { x: number; y: number }[][] }>;
-  const rawData = group?.[letter] || group?.[letter.toUpperCase()] || group?.[letter.toLowerCase()];
-  if (rawData && Array.isArray(rawData.strokes)) {
-    return rawData.strokes.map((stroke) => stroke.map((p) => ({ x: p.x, y: p.y })));
+// Convierte una ruta SVG `d` (en escala 0..420) a puntos de control normalizados (0..1)
+function svgPathToNormalizedSegment(d: string): Segment {
+  if (typeof document !== 'undefined') {
+    const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    pathEl.setAttribute('d', d);
+    const totalLength = pathEl.getTotalLength();
+    if (totalLength && !isNaN(totalLength) && totalLength > 0) {
+      // Muestreamos entre 2 y 14 puntos representativos según la longitud de la curva
+      const numSamples = Math.max(2, Math.min(14, Math.round(totalLength / 35) + 1));
+      const pts: Segment = [];
+      for (let i = 0; i <= numSamples; i++) {
+        const pt = pathEl.getPointAtLength((i / numSamples) * totalLength);
+        pts.push({
+          x: roundCoord(clamp01(pt.x / SVG_VIEWBOX_SIZE), 3),
+          y: roundCoord(clamp01(pt.y / SVG_VIEWBOX_SIZE), 3),
+        });
+      }
+      return pts;
+    }
   }
-  return [];
+
+  // Fallback por regex si no hubiera DOM
+  const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+  const pts: Segment = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    pts.push({
+      x: roundCoord(clamp01(nums[i] / SVG_VIEWBOX_SIZE), 3),
+      y: roundCoord(clamp01(nums[i + 1] / SVG_VIEWBOX_SIZE), 3),
+    });
+  }
+  return pts;
+}
+
+// Convierte un segmento normalizado (0..1) a cadena SVG `d` sobre el lienzo 420x420
+function segmentToSvgPathD(segment: Segment): string {
+  const validPts = segment.map((p) => ({
+    x: Math.round(clamp01(toNum(p.x, 0)) * SVG_VIEWBOX_SIZE),
+    y: Math.round(clamp01(toNum(p.y, 0)) * SVG_VIEWBOX_SIZE),
+  }));
+
+  if (validPts.length === 0) return '';
+  if (validPts.length === 1) return `M ${validPts[0].x} ${validPts[0].y}`;
+
+  return validPts
+    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+    .join(' ');
+}
+
+function cloneDefinedStrokes(type: LetterType, letterChar: string): Segment[] {
+  const list = getLettersByCategory(type);
+  const found =
+    list.find((l) => l.char === letterChar) ||
+    list.find((l) => l.char.toUpperCase() === letterChar.toUpperCase()) ||
+    list[0];
+
+  if (!found || !Array.isArray(found.traces)) return [];
+  return found.traces.map((trace) => svgPathToNormalizedSegment(trace.d));
 }
 
 function isValidStrokes(value: unknown): value is Segment[] {
@@ -101,8 +148,8 @@ function isValidStrokes(value: unknown): value is Segment[] {
         (pt) =>
           pt !== null &&
           typeof pt === 'object' &&
-          ('x' in pt) &&
-          ('y' in pt) &&
+          'x' in pt &&
+          'y' in pt &&
           (typeof pt.x === 'number' || typeof pt.x === 'string') &&
           (typeof pt.y === 'number' || typeof pt.y === 'string')
       )
@@ -110,12 +157,15 @@ function isValidStrokes(value: unknown): value is Segment[] {
 }
 
 function loadInitialEditorState(): PersistedEditorState {
+  const defaultList = getLettersByCategory('print-uppercase');
+  const defaultChar = defaultList[0]?.char || 'A';
+
   const fallback: PersistedEditorState = {
     letterMode: 'defined',
-    selectedType: 'uppercase',
-    selectedLetter: 'A',
+    selectedType: 'print-uppercase',
+    selectedLetter: defaultChar,
     customLetterName: 'Ñ',
-    strokes: cloneDefinedStrokes('uppercase', 'A'),
+    strokes: cloneDefinedStrokes('print-uppercase', defaultChar),
     showGrid: true,
     showGuides: true,
     showPointLabels: true,
@@ -129,13 +179,13 @@ function loadInitialEditorState(): PersistedEditorState {
 
     const selectedType: LetterType = VALID_TYPES.includes(parsed.selectedType as LetterType)
       ? (parsed.selectedType as LetterType)
-      : 'uppercase';
+      : 'print-uppercase';
     const letterMode: LetterMode = parsed.letterMode === 'new' ? 'new' : 'defined';
-    const available = Object.keys(Letters[selectedType] || {});
+    const available = getLettersByCategory(selectedType).map((l) => l.char);
     const selectedLetter =
       typeof parsed.selectedLetter === 'string' && available.includes(parsed.selectedLetter)
         ? parsed.selectedLetter
-        : available[0] || 'A';
+        : available[0] || defaultChar;
     const customLetterName =
       typeof parsed.customLetterName === 'string' ? parsed.customLetterName : 'Ñ';
     const strokes = isValidStrokes(parsed.strokes)
@@ -173,7 +223,6 @@ function legacyCopy(text: string): boolean {
 }
 
 export const EditorScreen = () => {
-  // Cargar estado inicial desde localStorage una sola vez para no perder cambios al volver a /editor
   const initialStateRef = useRef<PersistedEditorState | null>(null);
   if (initialStateRef.current === null) {
     initialStateRef.current = loadInitialEditorState();
@@ -288,7 +337,6 @@ export const EditorScreen = () => {
     setDraggingPoint(null);
   }, [pushHistory]);
 
-  // Deshabilitar el scroll de la página (y selección accidental) mientras se arrastra un punto
   const isDragging = draggingPoint !== null;
   useEffect(() => {
     if (!isDragging) return;
@@ -335,7 +383,6 @@ export const EditorScreen = () => {
     };
   }, [isDragging, finishDragging]);
 
-  // Guardar automáticamente en localStorage cada vez que cambia la letra o configuración
   useEffect(() => {
     try {
       const payload: PersistedEditorState = {
@@ -350,11 +397,10 @@ export const EditorScreen = () => {
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // Ignorar errores de cuota o modo privado
+      // Ignorar errores de cuota
     }
   }, [letterMode, selectedType, selectedLetter, customLetterName, strokes, showGrid, showGuides, showPointLabels]);
 
-  // Fallback de roving tabindex para focusgroup cuando el navegador no lo soporta nativamente
   useEffect(() => {
     const bar = toolbarRef.current;
     if (!bar || 'focusGroup' in HTMLElement.prototype) return;
@@ -403,10 +449,9 @@ export const EditorScreen = () => {
     };
   }, []);
 
-  // Lista de letras disponibles según el tipo
-  const availableLetters = Object.keys(Letters[selectedType] || {});
+  // Lista de letras disponibles según la categoría actual (print-uppercase o print-lowercase)
+  const availableLetters = getLettersByCategory(selectedType).map((l) => l.char);
 
-  // Cargar una letra definida explícitamente
   const handleLoadDefinedLetter = useCallback(
     (type: LetterType, letter: string) => {
       const nextStrokes = cloneDefinedStrokes(type, letter);
@@ -423,7 +468,6 @@ export const EditorScreen = () => {
     [announceStatus]
   );
 
-  // Crear una nueva letra desde cero
   const handleCreateNewLetter = () => {
     setLetterMode('new');
     setStrokes([]);
@@ -435,7 +479,6 @@ export const EditorScreen = () => {
     requestAnimationFrame(() => customNameInputRef.current?.focus());
   };
 
-  // Vaciar todos los trazos de la letra actual
   const handleClearStrokes = () => {
     if (strokes.length > 0) {
       pushHistory();
@@ -447,7 +490,6 @@ export const EditorScreen = () => {
     announceStatus('Trazos vaciados');
   };
 
-  // Restablecer letra definida a su configuración original
   const handleReset = () => {
     if (letterMode === 'new') {
       handleClearStrokes();
@@ -464,7 +506,6 @@ export const EditorScreen = () => {
     }
   };
 
-  // Actualizar una coordenada de un punto
   const handlePointChange = useCallback(
     (
       segmentIdx: number,
@@ -489,7 +530,6 @@ export const EditorScreen = () => {
     [pushHistory]
   );
 
-  // Mover el punto seleccionado mediante delta (para cursores del teclado)
   const moveSelectedPoint = useCallback(
     (dx: number, dy: number) => {
       if (selectedSegmentIdx === null || selectedPointIdx === null) return;
@@ -512,7 +552,6 @@ export const EditorScreen = () => {
     [selectedSegmentIdx, selectedPointIdx, pushHistory]
   );
 
-  // Añadir un punto intermedio en la media del punto actual y el siguiente
   const handleAddPoint = (segmentIdx: number, anchorPointIdx?: number) => {
     const targetSegment = strokes[segmentIdx] || [];
     pushHistory();
@@ -539,7 +578,6 @@ export const EditorScreen = () => {
         baseIdx = 0;
       }
 
-      // Si el punto actual es el último, usar el par anterior (n-2 y n-1) para quedar en medio y no al final
       const pairStartIdx = Math.max(0, Math.min(baseIdx, targetSegment.length - 2));
       const pA = targetSegment[pairStartIdx];
       const pB = targetSegment[pairStartIdx + 1];
@@ -562,7 +600,6 @@ export const EditorScreen = () => {
     announceStatus(`Punto intermedio P${insertIdx} insertado en el trazo ${segmentIdx + 1}`);
   };
 
-  // Eliminar un punto de un segmento
   const handleRemovePoint = useCallback(
     (segmentIdx: number, pointIdx: number) => {
       const currentSeg = latestStateRef.current.strokes[segmentIdx];
@@ -585,7 +622,6 @@ export const EditorScreen = () => {
     [selectedSegmentIdx, selectedPointIdx, pushHistory]
   );
 
-  // Añadir un nuevo trazo/segmento
   const handleAddSegment = () => {
     pushHistory();
     const newSegment: Segment = [
@@ -599,7 +635,6 @@ export const EditorScreen = () => {
     announceStatus(`Trazo ${newIdx + 1} añadido`);
   };
 
-  // Eliminar un trazo completo
   const handleRemoveSegment = (segmentIdx: number) => {
     pushHistory();
     const nextLength = strokes.length - 1;
@@ -619,7 +654,6 @@ export const EditorScreen = () => {
     announceStatus(`Trazo ${segmentIdx + 1} eliminado`);
   };
 
-  // Dar la vuelta a un trazo en espejo (el punto donde empieza pasa a ser donde acaba y viceversa)
   const handleReverseSegment = (segmentIdx: number) => {
     const target = strokes[segmentIdx];
     if (!target || target.length < 2) return;
@@ -636,7 +670,6 @@ export const EditorScreen = () => {
     announceStatus(`Trazo ${segmentIdx + 1} invertido (inicio ↔ fin)`);
   };
 
-  // Seleccionar un trazo y su primer punto si no tenía punto activo
   const selectStroke = (segmentIdx: number) => {
     setSelectedSegmentIdx(segmentIdx);
     const seg = strokes[segmentIdx];
@@ -649,7 +682,6 @@ export const EditorScreen = () => {
     }
   };
 
-  // Atajos de teclado: Ctrl+Z para deshacer y cursores (flechas) para mover el punto seleccionado
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -725,23 +757,19 @@ export const EditorScreen = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedSegmentIdx, selectedPointIdx, strokes, moveSelectedPoint, handleRemovePoint, handleUndo]);
 
-  // Generar objeto JSON limpio con coordenadas numéricas
-  const cleanJsonData = {
-    strokes: strokes.map((segment) =>
-      segment.map((p) => {
-        const numX = toNum(p.x, 0);
-        const numY = toNum(p.y, 0);
-        return {
-          x: roundCoord(clamp01(numX), 3),
-          y: roundCoord(clamp01(numY), 3),
-        };
-      })
-    ),
+  // Genera el objeto LetterData compatible con printuppercase.ts / printlowercase.ts
+  const letterDataOutput = {
+    char: activeLetterLabel,
+    name: `${activeLetterLabel} (Imprenta)`,
+    category: selectedType,
+    traces: strokes.map((segment, idx) => ({
+      id: idx + 1,
+      d: segmentToSvgPathD(segment),
+    })),
   };
 
-  const formattedJsonString = JSON.stringify(cleanJsonData, null, 2);
+  const formattedJsonString = JSON.stringify(letterDataOutput, null, 2);
 
-  // Copiar texto al portapapeles con fallback y feedback accesible
   const copyTextWithFeedback = async (text: string, successLabel: string) => {
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
@@ -778,14 +806,10 @@ export const EditorScreen = () => {
   };
 
   const handleCopyLettersEntry = () => {
-    const validJsKey = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(activeLetterLabel)
-      ? activeLetterLabel
-      : JSON.stringify(activeLetterLabel);
-    const entry = `    ${validJsKey}: ${formattedJsonString},`;
-    void copyTextWithFeedback(entry, 'Entrada de letters.ts copiada');
+    const entry = `${formattedJsonString},`;
+    void copyTextWithFeedback(entry, 'Objeto LetterData copiado');
   };
 
-  // Exportar JSON como archivo descargable .json
   const handleExportJson = () => {
     const safeName = activeLetterLabel.replace(/[^a-zA-Z0-9_-]/g, '_') || 'letra';
     const prefix = letterMode === 'new' ? 'nueva' : selectedType;
@@ -824,11 +848,9 @@ export const EditorScreen = () => {
     const width = rect.width;
     const height = rect.height;
 
-    // Fondo blanco
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, width, height);
 
-    // 1. Cuadrícula de coordenadas (0.1 a 0.9)
     if (showGrid) {
       for (let i = 1; i < 10; i++) {
         const isCenter = i === 5;
@@ -862,12 +884,11 @@ export const EditorScreen = () => {
       }
     }
 
-    // 2. Líneas de pauta escolar
     if (showGuides) {
       const guideLines = [
         { y: 0.15, label: 'Superior (0.15)', color: '#cbd5e1', dash: [4, 4] },
         { y: 0.5, label: 'Media (0.50)', color: '#94a3b8', dash: [6, 4] },
-        { y: 0.85, label: 'Base (0.85)', color: '#3b82f6', dash: [] },
+        { y: 0.81, label: 'Base (0.81)', color: '#3b82f6', dash: [] },
       ];
 
       guideLines.forEach((guide) => {
@@ -889,7 +910,6 @@ export const EditorScreen = () => {
       });
     }
 
-    // 3. Renderizar cada trazo
     strokes.forEach((segment, sIdx) => {
       if (segment.length === 0) return;
 
@@ -903,7 +923,6 @@ export const EditorScreen = () => {
       }));
 
       if (pts.length > 1) {
-        // Tubo guía
         ctx.beginPath();
         pts.forEach((pt, i) => {
           if (i === 0) ctx.moveTo(pt.x, pt.y);
@@ -919,7 +938,6 @@ export const EditorScreen = () => {
         ctx.lineJoin = 'round';
         ctx.stroke();
 
-        // Línea principal del trazo
         ctx.beginPath();
         pts.forEach((pt, i) => {
           if (i === 0) ctx.moveTo(pt.x, pt.y);
@@ -931,7 +949,6 @@ export const EditorScreen = () => {
         ctx.lineJoin = 'round';
         ctx.stroke();
 
-        // Flechas de dirección entre cada par de puntos
         for (let i = 0; i < pts.length - 1; i++) {
           const p1 = pts[i];
           const p2 = pts[i + 1];
@@ -956,7 +973,6 @@ export const EditorScreen = () => {
         }
       }
 
-      // Puntos de control
       pts.forEach((pt, pIdx) => {
         const isStart = pIdx === 0;
         const isEnd = pts.length > 1 && pIdx === pts.length - 1;
@@ -964,7 +980,6 @@ export const EditorScreen = () => {
         const isSelected = selectedSegmentIdx === sIdx && selectedPointIdx === pIdx;
         const isDragging = draggingPoint?.segmentIdx === sIdx && draggingPoint?.pointIdx === pIdx;
 
-        // Halo de selección/hover
         if (isHovered || isSelected || isDragging) {
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 15, 0, Math.PI * 2);
@@ -975,7 +990,6 @@ export const EditorScreen = () => {
           ctx.stroke();
         }
 
-        // Anillo exterior para el punto final (distingue inicio vs fin visualmente)
         if (isEnd) {
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 11, 0, Math.PI * 2);
@@ -986,7 +1000,6 @@ export const EditorScreen = () => {
           ctx.setLineDash([]);
         }
 
-        // Círculo del punto
         ctx.beginPath();
         const radius = isStart ? 9 : 7.5;
         ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
@@ -1039,7 +1052,6 @@ export const EditorScreen = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, [draw]);
 
-  // Detección de punto bajo el cursor
   const findPointAtCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
@@ -1048,7 +1060,6 @@ export const EditorScreen = () => {
     const mouseY = clientY - rect.top;
     const hitRadius = 14;
 
-    // Priorizar el trazo actualmente seleccionado para facilitar edición cuando hay superposición
     const order = strokes.map((_, i) => i);
     if (selectedSegmentIdx !== null && selectedSegmentIdx < strokes.length) {
       order.sort((a, b) => (a === selectedSegmentIdx ? -1 : b === selectedSegmentIdx ? 1 : a - b));
@@ -1068,7 +1079,6 @@ export const EditorScreen = () => {
     return null;
   };
 
-  // Detección de línea/trazo bajo el cursor para seleccionar trazo directamente en el lienzo
   const findStrokeAtCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
@@ -1103,7 +1113,6 @@ export const EditorScreen = () => {
     return best;
   };
 
-  // Eventos Pointer en el Canvas (soporta ratón, lápiz y táctil)
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1115,7 +1124,6 @@ export const EditorScreen = () => {
 
     if (canvasTool === 'add') {
       pushHistory();
-      // Añadir punto al trazo seleccionado o crear trazo 1 si no hay ninguno
       if (strokes.length === 0 || selectedSegmentIdx === null || !strokes[selectedSegmentIdx]) {
         const nextIdx = strokes.length;
         setStrokes((prev) => [...prev, [{ x: normX, y: normY }]]);
@@ -1223,17 +1231,15 @@ export const EditorScreen = () => {
               onChange={(e) => {
                 const newType = e.target.value as LetterType;
                 if (letterMode === 'defined') {
-                  const firstKey = Object.keys(Letters[newType] || {})[0];
+                  const firstKey = getLettersByCategory(newType)[0]?.char;
                   if (firstKey) handleLoadDefinedLetter(newType, firstKey);
                 } else {
                   setSelectedType(newType);
                 }
               }}
             >
-              <option value="uppercase">Mayúsculas (uppercase)</option>
-              <option value="lowercase">Minúsculas (lowercase)</option>
-              <option value="print">Imprenta (print)</option>
-              <option value="printlower">Imprenta minúscula (printlower)</option>
+              <option value="print-uppercase">Imprenta mayúsculas</option>
+              <option value="print-lowercase">Imprenta minúsculas</option>
             </select>
           </label>
 
@@ -1443,7 +1449,6 @@ export const EditorScreen = () => {
             </div>
           </div>
 
-          {/* Región viva fuera de la barra de herramientas para lectores de pantalla */}
           <div
             style={{
               display: 'flex',
@@ -1548,7 +1553,6 @@ export const EditorScreen = () => {
             </button>
           </div>
 
-          {/* Selector rápido de trazo si hay varios */}
           {strokes.length > 0 && (
             <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
               {strokes.map((seg, idx) => {
@@ -1613,7 +1617,6 @@ export const EditorScreen = () => {
             </div>
           )}
 
-          {/* Tarjetas por cada trazo */}
           {strokes.map((segment, segmentIdx) => {
             const colorScheme = SEGMENT_COLORS[segmentIdx % SEGMENT_COLORS.length];
             const isSelected = selectedSegmentIdx === segmentIdx;
@@ -1966,7 +1969,7 @@ export const EditorScreen = () => {
               }}
             >
               <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#f8fafc' }}>
-                JSON de la Letra "{activeLetterLabel}"
+                LetterData "{activeLetterLabel}"
               </span>
 
               <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -1994,15 +1997,15 @@ export const EditorScreen = () => {
                   onClick={handleCopyLettersEntry}
                   className="editor-btn editor-btn-dark"
                   style={{ minBlockSize: '30px', padding: '0.3rem 0.55rem', fontSize: '0.72rem' }}
-                  title="Copiar formato listo para pegar en src/letters.ts"
+                  title="Copiar formato listo para pegar en printuppercase.ts o printlowercase.ts"
                 >
-                  {copyStatus === 'Entrada de letters.ts copiada' ? '✓ Copiado' : 'Para letters.ts'}
+                  {copyStatus === 'Objeto LetterData copiado' ? '✓ Copiado' : 'Para letters/'}
                 </button>
               </div>
             </div>
 
             <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.74rem', color: '#94a3b8' }}>
-              {strokes.length} {strokes.length === 1 ? 'trazo' : 'trazos'} con coordenadas normalizadas (0–1):
+              {strokes.length} {strokes.length === 1 ? 'trazo' : 'trazos'} en formato SVG (escala 420×420):
             </p>
 
             <pre
