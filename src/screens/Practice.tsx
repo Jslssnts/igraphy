@@ -1,147 +1,143 @@
-import React, { useState } from 'react';
-import { LETTERS, LetterData } from '../letters';
-import { WritingPractice } from '../WritingPractice';
+import React, { useState, useEffect, useRef } from 'react';
+import { WritingPractice, WritingPracticeRef } from '../WritingPractice';
+import { getLettersByCategory, LetterData } from '../letters';
 import { ConfettiCanvas } from '../components/ConfettiCanvas';
 import './Practice.css';
 
 export const PracticeScreen: React.FC = () => {
-  const [selectedCategory, setSelectedCategory] = useState<LetterData['category']>('print-uppercase');
-  const filteredLetters = LETTERS.filter((l) => l.category === selectedCategory);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [showOutline, setShowOutline] = useState(true);
-  const [showPdfReference, setShowPdfReference] = useState(true);
-  const [showConfetti, setShowConfetti] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<'print-lowercase' | 'print-uppercase'>('print-lowercase');
+  const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [showGuides, setShowGuides] = useState<boolean>(true);
+  const [showConfetti, setShowConfetti] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const currentLetter = filteredLetters[currentIndex] || filteredLetters[0];
+  const practiceRef = useRef<WritingPracticeRef>(null);
+  const toastTimeoutRef = useRef<number | null>(null);
 
-  const handleCategoryChange = (cat: LetterData['category']) => {
-    setSelectedCategory(cat);
+  const currentLetters: LetterData[] = getLettersByCategory(selectedCategory);
+  const currentLetter = currentLetters[currentIndex];
+
+  useEffect(() => {
     setCurrentIndex(0);
     setShowConfetti(false);
-  };
+    setToastMessage(null);
+  }, [selectedCategory]);
 
-  const handleNext = () => {
-    setShowConfetti(false);
-    setCurrentIndex((prev) => (prev + 1) % filteredLetters.length);
-  };
+  // Callback preparado para reproducir el sonido de error y mostrar la caja emergente
+  const handleStrokeError = () => {
+    // TODO: Reproducir aquí el sonido de error (ej: new Audio('/error.mp3').play())
 
-  const handlePrev = () => {
-    setShowConfetti(false);
-    setCurrentIndex((prev) => (prev - 1 + filteredLetters.length) % filteredLetters.length);
+    setToastMessage('Te has salido del trazo!');
+    if (toastTimeoutRef.current) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 3000);
   };
 
   const handleComplete = () => {
     setShowConfetti(true);
   };
 
+  const handleNext = () => {
+    setShowConfetti(false);
+    setToastMessage(null);
+    setCurrentIndex((prev) => (prev + 1) % currentLetters.length);
+  };
+
+  const handlePrev = () => {
+    setShowConfetti(false);
+    setToastMessage(null);
+    setCurrentIndex((prev) => (prev - 1 + currentLetters.length) % currentLetters.length);
+  };
+
+  const handleClear = () => {
+    setShowConfetti(false);
+    setToastMessage(null);
+    practiceRef.current?.reset();
+  };
+
+  if (!currentLetter) {
+    return null;
+  }
+
   return (
     <div className="practice-screen">
       {showConfetti && <ConfettiCanvas />}
 
       <header className="practice-header">
-        <div className="category-tabs">
+        <div className="category-selector">
           <button
-            className={selectedCategory === 'print-uppercase' ? 'active' : ''}
-            onClick={() => handleCategoryChange('print-uppercase')}
+            className={`category-btn ${selectedCategory === 'print-lowercase' ? 'active' : ''}`}
+            onClick={() => setSelectedCategory('print-lowercase')}
           >
-            Mayúsculas Imprenta
+            Minúsculas
           </button>
           <button
-            className={selectedCategory === 'print-lowercase' ? 'active' : ''}
-            onClick={() => handleCategoryChange('print-lowercase')}
+            className={`category-btn ${selectedCategory === 'print-uppercase' ? 'active' : ''}`}
+            onClick={() => setSelectedCategory('print-uppercase')}
           >
-            Minúsculas Imprenta
-          </button>
-          <button
-            className={selectedCategory === 'uppercase' ? 'active' : ''}
-            onClick={() => handleCategoryChange('uppercase')}
-          >
-            Mayúsculas Ligada
-          </button>
-          <button
-            className={selectedCategory === 'lowercase' ? 'active' : ''}
-            onClick={() => handleCategoryChange('lowercase')}
-          >
-            Minúsculas Ligada
+            Mayúsculas
           </button>
         </div>
 
-        {/* Controles de visualización del contorno y de la página PDF */}
-        <div className="practice-toggles" style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+        <div className="practice-controls">
           <button
-            type="button"
-            onClick={() => setShowOutline((prev) => !prev)}
-            className={`toggle-btn ${showOutline ? 'active' : ''}`}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '10px',
-              border: '2px solid #222',
-              backgroundColor: showOutline ? '#222' : '#fff',
-              color: showOutline ? '#fff' : '#222',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className={`control-btn ${showGuides ? 'active' : ''}`}
+            onClick={() => setShowGuides(!showGuides)}
           >
-            {showOutline ? 'Ocultar contorno' : 'Mostrar contorno'}
+            {showGuides ? 'Ocultar guías' : 'Mostrar guías'}
           </button>
-
-          {currentLetter?.pdfPage && (
-            <button
-              type="button"
-              onClick={() => setShowPdfReference((prev) => !prev)}
-              className={`toggle-btn ${showPdfReference ? 'active' : ''}`}
-              style={{
-                padding: '8px 14px',
-                borderRadius: '10px',
-                border: '2px solid #222',
-                backgroundColor: showPdfReference ? '#222' : '#fff',
-                color: showPdfReference ? '#fff' : '#222',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {showPdfReference ? 'Ocultar página PDF' : 'Mostrar página PDF'}
-            </button>
-          )}
+          <button className="control-btn" onClick={handleClear}>
+            Borrar
+          </button>
         </div>
       </header>
 
       <main className="practice-main">
-        <button className="nav-arrow" onClick={handlePrev} aria-label="Letra anterior">
-          ◀
+        <button className="nav-arrow prev" onClick={handlePrev} aria-label="Letra anterior">
+          &#8592;
         </button>
 
-        {currentLetter && (
+        <div className="canvas-center-wrapper">
           <WritingPractice
+            ref={practiceRef}
             letter={currentLetter}
-            showOutline={showOutline}
-            showPdfReference={showPdfReference}
+            showGuides={showGuides}
             onComplete={handleComplete}
+            onStrokeError={handleStrokeError}
           />
-        )}
+        </div>
 
-        <button className="nav-arrow" onClick={handleNext} aria-label="Siguiente letra">
-          ▶
+        <button className="nav-arrow next" onClick={handleNext} aria-label="Siguiente letra">
+          &#8594;
         </button>
       </main>
 
-      <footer className="letter-selector-bar">
-        {filteredLetters.map((item, idx) => (
-          <button
-            key={item.char}
-            onClick={() => {
-              setCurrentIndex(idx);
-              setShowConfetti(false);
-            }}
-            className={idx === currentIndex ? 'active' : ''}
-            style={{
-              backgroundColor: idx === currentIndex ? item.bgColor || '#222' : undefined,
-            }}
-          >
-            {item.char}
-          </button>
-        ))}
+      <footer className="practice-footer">
+        <div className="letter-strip">
+          {currentLetters.map((item, idx) => (
+            <button
+              key={item.char}
+              className={`strip-item ${idx === currentIndex ? 'active' : ''}`}
+              onClick={() => {
+                setShowConfetti(false);
+                setToastMessage(null);
+                setCurrentIndex(idx);
+              }}
+            >
+              {item.char}
+            </button>
+          ))}
+        </div>
       </footer>
+
+      {toastMessage && (
+        <div className="error-toast" role="alert">
+          {toastMessage}
+        </div>
+      )}
     </div>
   );
 };

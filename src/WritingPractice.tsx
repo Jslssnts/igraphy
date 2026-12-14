@@ -1,338 +1,322 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { LetterData } from './letters';
+import React, { useRef, useEffect, useState, useImperativeHandle, forwardRef, useCallback, useMemo } from 'react';
+import type { LetterData, LetterDefinition } from './letters';
 
-interface WritingPracticeProps {
-    letter: LetterData;
-    showOutline?: boolean;
-    showPdfReference?: boolean;
-    onComplete?: () => void;
-}
-
-interface Point {
+export interface Point {
     x: number;
     y: number;
 }
 
-export const WritingPractice: React.FC<WritingPracticeProps> = ({
-    letter,
-    showOutline = true,
-    showPdfReference = false,
-    onComplete,
-}) => {
-    const [currentTraceIndex, setCurrentTraceIndex] = useState(0);
-    const [completedTraces, setCompletedTraces] = useState<number[]>([]);
-    const [userStrokes, setUserStrokes] = useState<Point[][]>([]);
-    const [currentStroke, setCurrentStroke] = useState<Point[]>([]);
-    const [isDrawing, setIsDrawing] = useState(false);
+export interface WritingPracticeProps {
+    letter: LetterData | LetterDefinition;
+    showGuides?: boolean;
+    onComplete?: () => void;
+    onStrokeError?: () => void;
+}
 
-    const svgRef = useRef<SVGSVGElement | null>(null);
-    const tracePathRefs = useRef<(SVGPathElement | null)[]>([]);
-    const [traceStarts, setTraceStarts] = useState<{ x: number; y: number; angle: number }[]>([]);
+export interface WritingPracticeRef {
+    reset: () => void;
+}
 
-    useEffect(() => {
-        setCurrentTraceIndex(0);
-        setCompletedTraces([]);
-        setUserStrokes([]);
-        setCurrentStroke([]);
-        setIsDrawing(false);
-    }, [letter]);
+const CANVAS_SIZE = 420;
+const STROKE_WIDTH = 34;
+const MAX_DEVIATION_DISTANCE = 48; // Distancia máxima antes de marcar error
+const COMPLETION_THRESHOLD = 0.82; // Porcentaje mínimo del trazo recorrido
 
-    // Calcular puntos iniciales para los círculos numerados (1, 2, 3...)
-    useEffect(() => {
-        const starts = letter.traces.map((_, idx) => {
-            const pathEl = tracePathRefs.current[idx];
-            if (!pathEl) return { x: 0, y: 0, angle: 0 };
-            const p0 = pathEl.getPointAtLength(0);
-            const p1 = pathEl.getPointAtLength(Math.min(5, pathEl.getTotalLength()));
-            const angle = (Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180) / Math.PI;
-            return { x: p0.x, y: p0.y, angle };
-        });
-        setTraceStarts(starts);
-    }, [letter]);
+function getDistance(p1: Point, p2: Point): number {
+    return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+}
 
-    const getSvgCoordinates = (e: React.PointerEvent<SVGSVGElement>): Point | null => {
-        const svg = svgRef.current;
-        if (!svg) return null;
-        const rect = svg.getBoundingClientRect();
-        const scaleX = 400 / rect.width;
-        const scaleY = 400 / rect.height;
-        return {
-            x: (e.clientX - rect.left) * scaleX,
-            y: (e.clientY - rect.top) * scaleY,
+function getMinDistanceToStroke(point: Point, strokePoints: Point[]): { minDist: number; closestIndex: number } {
+    let minDist = Infinity;
+    let closestIndex = 0;
+
+    for (let i = 0; i < strokePoints.length; i++) {
+        const d = getDistance(point, strokePoints[i]);
+        if (d < minDist) {
+            minDist = d;
+            closestIndex = i;
+        }
+    }
+    return { minDist, closestIndex };
+}
+
+// Convierte cada cadena SVG `d` en una secuencia densa de puntos {x, y}
+function sampleSvgPath(d: string, step = 4): Point[] {
+    if (typeof document === 'undefined') return [];
+    const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    pathEl.setAttribute('d', d);
+    const totalLength = pathEl.getTotalLength();
+    if (!totalLength || isNaN(totalLength)) return [];
+
+    const points: Point[] = [];
+    const numSamples = Math.max(2, Math.ceil(totalLength / step));
+    for (let i = 0; i <= numSamples; i++) {
+        const pt = pathEl.getPointAtLength((i / numSamples) * totalLength);
+        points.push({ x: pt.x, y: pt.y });
+    }
+    return points;
+}
+
+export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticeProps>(
+    ({ letter, showGuides = true, onComplete, onStrokeError }, ref) => {
+        const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+        const [currentStrokeIndex, setCurrentStrokeIndex] = useState<number>(0);
+        const [completedStrokes, setCompletedStrokes] = useState<Point[][]>([]);
+        const [activeUserPoints, setActiveUserPoints] = useState<Point[]>([]);
+        const [isDrawing, setIsDrawing] = useState<boolean>(false);
+        const [hasError, setHasError] = useState<boolean>(false);
+        const [coveredIndices, setCoveredIndices] = useState<Set<number>>(new Set());
+
+        // Extrae las cadenas SVG `d` tanto si recibe LetterData (traces) como LetterDefinition (paths)
+        const rawPathStrings = useMemo(() => {
+            if (!letter) return [];
+            if ('traces' in letter && Array.isArray(letter.traces)) {
+                return letter.traces.map((t) => t.d);
+            }
+            if ('paths' in letter && Array.isArray(letter.paths)) {
+                return letter.paths.map((p) => p.d);
+            }
+            return [];
+        }, [letter]);
+
+        // Puntos muestreados para cada trazo de la letra
+        const sampledStrokes = useMemo(() => {
+            return rawPathStrings.map((d) => sampleSvgPath(d, 4));
+        }, [rawPathStrings]);
+
+        const resetPractice = useCallback(() => {
+            setCurrentStrokeIndex(0);
+            setCompletedStrokes([]);
+            setActiveUserPoints([]);
+            setIsDrawing(false);
+            setHasError(false);
+            setCoveredIndices(new Set());
+        }, []);
+
+        useImperativeHandle(ref, () => ({
+            reset: resetPractice,
+        }));
+
+        useEffect(() => {
+            resetPractice();
+        }, [letter, resetPractice]);
+
+        // Renderizado del lienzo
+        useEffect(() => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+            // 1. Pauta caligráfica de fondo
+            ctx.save();
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([8, 8]);
+            [CANVAS_SIZE * 0.2, CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.8].forEach((y) => {
+                ctx.beginPath();
+                ctx.moveTo(20, y);
+                ctx.lineTo(CANVAS_SIZE - 20, y);
+                ctx.stroke();
+            });
+            ctx.restore();
+
+            // 2. Silueta base de todos los trazos SVG de la letra
+            rawPathStrings.forEach((d) => {
+                ctx.save();
+                ctx.strokeStyle = '#cbd5e1';
+                ctx.lineWidth = STROKE_WIDTH;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.stroke(new Path2D(d));
+                ctx.restore();
+            });
+
+            // 3. Trazos ya completados correctamente (en verde)
+            completedStrokes.forEach((userStroke) => {
+                if (userStroke.length < 2) return;
+                ctx.save();
+                ctx.strokeStyle = '#16a34a';
+                ctx.lineWidth = STROKE_WIDTH;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                ctx.moveTo(userStroke[0].x, userStroke[0].y);
+                for (let i = 1; i < userStroke.length; i++) {
+                    ctx.lineTo(userStroke[i].x, userStroke[i].y);
+                }
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // 4. Trazo en curso del usuario (azul normal o rojo si se salió del camino)
+            if (activeUserPoints.length > 1) {
+                ctx.save();
+                ctx.strokeStyle = hasError ? '#dc2626' : '#2563eb';
+                ctx.lineWidth = STROKE_WIDTH;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                ctx.moveTo(activeUserPoints[0].x, activeUserPoints[0].y);
+                for (let i = 1; i < activeUserPoints.length; i++) {
+                    ctx.lineTo(activeUserPoints[i].x, activeUserPoints[i].y);
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // 5. Guías (círculo y flecha) ÚNICAMENTE para el trazo activo actual
+            if (showGuides && currentStrokeIndex < sampledStrokes.length) {
+                const activeTargetStroke = sampledStrokes[currentStrokeIndex];
+                if (activeTargetStroke && activeTargetStroke.length >= 2) {
+                    const start = activeTargetStroke[0];
+                    const lookAhead = activeTargetStroke[Math.min(4, activeTargetStroke.length - 1)];
+                    const angle = Math.atan2(lookAhead.y - start.y, lookAhead.x - start.x);
+
+                    // Círculo de inicio
+                    ctx.save();
+                    ctx.fillStyle = hasError ? '#dc2626' : '#f59e0b';
+                    ctx.beginPath();
+                    ctx.arc(start.x, start.y, 14, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 14px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(String(currentStrokeIndex + 1), start.x, start.y);
+                    ctx.restore();
+
+                    // Flecha de dirección junto al círculo de inicio
+                    const arrowDist = 28;
+                    const arrowX = start.x + Math.cos(angle) * arrowDist;
+                    const arrowY = start.y + Math.sin(angle) * arrowDist;
+
+                    ctx.save();
+                    ctx.translate(arrowX, arrowY);
+                    ctx.rotate(angle);
+                    ctx.fillStyle = hasError ? '#dc2626' : '#f59e0b';
+                    ctx.beginPath();
+                    ctx.moveTo(10, 0);
+                    ctx.lineTo(-7, -7);
+                    ctx.lineTo(-3, 0);
+                    ctx.lineTo(-7, 7);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+        }, [rawPathStrings, sampledStrokes, showGuides, currentStrokeIndex, completedStrokes, activeUserPoints, hasError]);
+
+        const getCanvasCoordinates = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
+            const canvas = canvasRef.current!;
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = CANVAS_SIZE / rect.width;
+            const scaleY = CANVAS_SIZE / rect.height;
+            return {
+                x: (e.clientX - rect.left) * scaleX,
+                y: (e.clientY - rect.top) * scaleY,
+            };
         };
-    };
 
-    const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-        if (completedTraces.length >= letter.traces.length) return;
-        const pt = getSvgCoordinates(e);
-        if (!pt) return;
+        const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+            if (currentStrokeIndex >= sampledStrokes.length) return;
 
-        const activePath = tracePathRefs.current[currentTraceIndex];
-        if (activePath) {
-            const startPt = activePath.getPointAtLength(0);
-            const dist = Math.hypot(pt.x - startPt.x, pt.y - startPt.y);
-            // Tolerancia generosa acorde al grosor del trazo redondeado del PDF
-            if (dist <= 55) {
+            const pt = getCanvasCoordinates(e);
+            const targetStroke = sampledStrokes[currentStrokeIndex];
+            if (!targetStroke || targetStroke.length === 0) return;
+
+            const distToStart = getDistance(pt, targetStroke[0]);
+
+            // Solo permite iniciar el trazo si toca cerca del círculo de inicio actual
+            if (distToStart <= MAX_DEVIATION_DISTANCE) {
                 e.currentTarget.setPointerCapture(e.pointerId);
+                setHasError(false);
                 setIsDrawing(true);
-                setCurrentStroke([pt]);
+                setActiveUserPoints([pt]);
+                setCoveredIndices(new Set([0]));
             }
-        }
-    };
+        };
 
-    const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-        if (!isDrawing) return;
-        const pt = getSvgCoordinates(e);
-        if (!pt) return;
+        const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+            if (!isDrawing || hasError || currentStrokeIndex >= sampledStrokes.length) return;
 
-        setCurrentStroke((prev) => [...prev, pt]);
+            const pt = getCanvasCoordinates(e);
+            const targetStroke = sampledStrokes[currentStrokeIndex];
+            const { minDist, closestIndex } = getMinDistanceToStroke(pt, targetStroke);
 
-        const activePath = tracePathRefs.current[currentTraceIndex];
-        if (activePath) {
-            const totalLen = activePath.getTotalLength();
-            const endPt = activePath.getPointAtLength(totalLen);
-            const distToEnd = Math.hypot(pt.x - endPt.x, pt.y - endPt.y);
-
-            if (distToEnd <= 50 && currentStroke.length > 4) {
-                finishCurrentTrace();
+            // Si se aleja demasiado de la letra: cambia a rojo, se detiene y llama al callback de error
+            if (minDist > MAX_DEVIATION_DISTANCE) {
+                setHasError(true);
+                setIsDrawing(false);
+                setActiveUserPoints((prev) => [...prev, pt]);
+                if (onStrokeError) {
+                    onStrokeError();
+                }
+                return;
             }
-        }
-    };
 
-    const finishCurrentTrace = () => {
-        setIsDrawing(false);
-        const updatedCompleted = [...completedTraces, currentTraceIndex];
-        setCompletedTraces(updatedCompleted);
-        setUserStrokes((prev) => [...prev, currentStroke]);
-        setCurrentStroke([]);
+            setActiveUserPoints((prev) => [...prev, pt]);
+            setCoveredIndices((prev) => {
+                const nextSet = new Set(prev);
+                nextSet.add(closestIndex);
+                return nextSet;
+            });
+        };
 
-        if (currentTraceIndex + 1 < letter.traces.length) {
-            setCurrentTraceIndex(currentTraceIndex + 1);
-        } else if (onComplete) {
-            onComplete();
-        }
-    };
+        const handlePointerUp = () => {
+            if (!isDrawing) return;
+            setIsDrawing(false);
 
-    const handlePointerUp = () => {
-        if (!isDrawing) return;
-        setIsDrawing(false);
-        setCurrentStroke([]);
-    };
+            if (hasError || currentStrokeIndex >= sampledStrokes.length) return;
 
-    const pointsToSvgPath = (pts: Point[]) => {
-        if (pts.length === 0) return '';
-        return pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-    };
+            const targetStroke = sampledStrokes[currentStrokeIndex];
+            const coverageRatio = coveredIndices.size / targetStroke.length;
+            const lastUserPoint = activeUserPoints[activeUserPoints.length - 1];
+            const targetEndPoint = targetStroke[targetStroke.length - 1];
+            const reachedEnd = lastUserPoint && getDistance(lastUserPoint, targetEndPoint) <= MAX_DEVIATION_DISTANCE;
 
-    const bgColor = letter.bgColor || '#70CD4E';
+            if (coverageRatio >= COMPLETION_THRESHOLD && reachedEnd) {
+                const nextCompleted = [...completedStrokes, activeUserPoints];
+                setCompletedStrokes(nextCompleted);
+                setActiveUserPoints([]);
+                setCoveredIndices(new Set());
 
-    return (
-        <div
-            className="writing-practice-wrapper"
-            style={{
-                backgroundColor: bgColor,
-                borderRadius: '24px',
-                padding: '16px',
-                display: 'flex',
-                gap: '16px',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 10px 25px rgba(0,0,0,0.12)',
-                transition: 'background-color 0.3s ease',
-            }}
-        >
-            {/* Vista de la página correspondiente del PDF por letra */}
-            {showPdfReference && letter.pdfPage && (
-                <div
-                    className="pdf-page-reference"
-                    style={{
-                        width: '280px',
-                        height: '380px',
-                        borderRadius: '16px',
-                        overflow: 'hidden',
-                        backgroundColor: '#fff',
-                        boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                    }}
-                >
-                    <div
-                        style={{
-                            background: '#222',
-                            color: '#fff',
-                            fontSize: '12px',
-                            padding: '6px 12px',
-                            fontWeight: 600,
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                        }}
-                    >
-                        <span>Ficha PDF: {letter.char}</span>
-                        <span>Pág. {letter.pdfPage} / 27</span>
-                    </div>
-                    <iframe
-                        src={`/TRAC-LLETRA-IMPREMTA-PROJECTOR.pdf#page=${letter.pdfPage}&toolbar=0&navpanes=0&scrollbar=0`}
-                        title={`Página ${letter.pdfPage} del PDF - Letra ${letter.char}`}
-                        style={{
-                            width: '100%',
-                            height: '100%',
-                            border: 'none',
-                            pointerEvents: 'none',
-                        }}
-                    />
-                </div>
-            )}
+                const nextIndex = currentStrokeIndex + 1;
+                setCurrentStrokeIndex(nextIndex);
 
-            {/* Lienzo SVG interactivo con el estilo del PDF */}
-            <svg
-                ref={svgRef}
-                viewBox="0 0 400 400"
+                if (nextIndex >= sampledStrokes.length && onComplete) {
+                    onComplete();
+                }
+            } else {
+                // Si levantó el dedo antes de terminar el trazo, reinicia ese trazo
+                setActiveUserPoints([]);
+                setCoveredIndices(new Set());
+            }
+        };
+
+        return (
+            <canvas
+                ref={canvasRef}
+                width={CANVAS_SIZE}
+                height={CANVAS_SIZE}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
                 style={{
-                    width: '100%',
-                    maxWidth: '420px',
-                    height: 'auto',
                     touchAction: 'none',
                     cursor: 'crosshair',
-                    userSelect: 'none',
+                    display: 'block',
+                    maxWidth: '100%',
+                    height: 'auto',
                 }}
-            >
-                <defs>
-                    {/* Flecha guía discontinua estilo PDF */}
-                    <marker
-                        id="pdf-arrow"
-                        viewBox="0 0 10 10"
-                        refX="6"
-                        refY="5"
-                        markerWidth="5"
-                        markerHeight="5"
-                        orient="auto-start-reverse"
-                    >
-                        <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#666666" />
-                    </marker>
-                </defs>
+            />
+        );
+    }
+);
 
-                {/* Paths ocultos para cálculo matemático de longitud y coordenadas */}
-                {letter.traces.map((trace, idx) => (
-                    <path
-                        key={`calc-${trace.id}`}
-                        ref={(el) => (tracePathRefs.current[idx] = el)}
-                        d={trace.d}
-                        fill="none"
-                        stroke="transparent"
-                    />
-                ))}
-
-                {/* CAPA 1 y 2: Contorno redondeado exterior negro + relleno blanco interior (como en el PDF) */}
-                {showOutline && (
-                    <g className="pdf-letter-outline">
-                        {/* Borde exterior negro redondeado */}
-                        {letter.traces.map((trace) => (
-                            <path
-                                key={`outline-border-${trace.id}`}
-                                d={trace.d}
-                                fill="none"
-                                stroke="#111111"
-                                strokeWidth={96}
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        ))}
-                        {/* Relleno blanco interior (fusiona intersecciones de trazos sin líneas internas) */}
-                        {letter.traces.map((trace) => (
-                            <path
-                                key={`outline-fill-${trace.id}`}
-                                d={trace.d}
-                                fill="none"
-                                stroke="#FFFFFF"
-                                strokeWidth={84}
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        ))}
-                    </g>
-                )}
-
-                {/* CAPA 3: Guías discontinuas y flechas del PDF */}
-                {showOutline &&
-                    letter.traces.map((trace, idx) => {
-                        const isCompleted = completedTraces.includes(idx);
-                        const isActive = idx === currentTraceIndex && !isCompleted;
-                        return (
-                            <path
-                                key={`guide-${trace.id}`}
-                                d={trace.d}
-                                fill="none"
-                                stroke={isActive ? '#444444' : '#888888'}
-                                strokeWidth={3.5}
-                                strokeDasharray="7 7"
-                                strokeLinecap="round"
-                                markerEnd="url(#pdf-arrow)"
-                                opacity={isCompleted ? 0.35 : 0.9}
-                            />
-                        );
-                    })}
-
-                {/* CAPA 4: Trazos completados por el usuario */}
-                {userStrokes.map((stroke, idx) => (
-                    <path
-                        key={`user-stroke-${idx}`}
-                        d={pointsToSvgPath(stroke)}
-                        fill="none"
-                        stroke={bgColor}
-                        strokeWidth={46}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        opacity={0.75}
-                    />
-                ))}
-
-                {/* CAPA 5: Trazo actual mientras se dibuja */}
-                {currentStroke.length > 0 && (
-                    <path
-                        d={pointsToSvgPath(currentStroke)}
-                        fill="none"
-                        stroke={bgColor}
-                        strokeWidth={46}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        opacity={0.85}
-                    />
-                )}
-
-                {/* CAPA 6: Círculos numerados (1, 2, 3...) estilo ficha PDF */}
-                {showOutline &&
-                    traceStarts.map((start, idx) => {
-                        const isCompleted = completedTraces.includes(idx);
-                        const isActive = idx === currentTraceIndex && !isCompleted;
-                        return (
-                            <g
-                                key={`badge-${idx}`}
-                                transform={`translate(${start.x}, ${start.y})`}
-                                opacity={isCompleted ? 0.45 : 1}
-                            >
-                                <circle
-                                    r={15}
-                                    fill={isActive ? '#222222' : '#4A4A4A'}
-                                    stroke="#FFFFFF"
-                                    strokeWidth={2}
-                                />
-                                <text
-                                    textAnchor="middle"
-                                    dy="0.35em"
-                                    fill="#FFFFFF"
-                                    fontSize="15"
-                                    fontWeight="bold"
-                                    fontFamily="system-ui, sans-serif"
-                                >
-                                    {idx + 1}
-                                </text>
-                            </g>
-                        );
-                    })}
-            </svg>
-        </div>
-    );
-};
+export default WritingPractice;
