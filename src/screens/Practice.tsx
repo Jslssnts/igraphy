@@ -1,228 +1,150 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
-import WritingPractice from '../WritingPractice';
-import { Letters } from '../letters';
+import React, { useState } from 'react';
+import { LETTERS, LetterData } from '../letters';
+import { WritingPractice } from '../WritingPractice';
 import { ConfettiCanvas } from '../components/ConfettiCanvas';
 import './Practice.css';
 
-export type LetterType = 'uppercase' | 'lowercase' | 'print' | 'printlower';
-type PracticePhase = 'setup' | 'playing' | 'finished';
+export const PracticeScreen: React.FC = () => {
+  const [selectedCategory, setSelectedCategory] = useState<LetterData['category']>('print-uppercase');
+  const filteredLetters = LETTERS.filter((l) => l.category === selectedCategory);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [showOutline, setShowOutline] = useState(true);
+  const [showPdfReference, setShowPdfReference] = useState(true);
+  const [showConfetti, setShowConfetti] = useState(false);
 
-const LETTER_TYPE_OPTIONS: { value: LetterType; label: string }[] = [
-  { value: 'uppercase', label: 'Mayúsculas (uppercase)' },
-  { value: 'lowercase', label: 'Minúsculas (lowercase)' },
-  { value: 'print', label: 'Imprenta mayúscula (print)' },
-  { value: 'printlower', label: 'Imprenta minúscula (printlower)' },
-];
+  const currentLetter = filteredLetters[currentIndex] || filteredLetters[0];
 
-const UPPER_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-const LOWER_ALPHABET = 'abcdefghijklmnopqrstuvwxyz'.split('');
-
-function getAlphabetForType(type: LetterType): string[] {
-  const base = type === 'uppercase' || type === 'print' ? UPPER_ALPHABET : LOWER_ALPHABET;
-  const group = Letters[type] as Record<string, unknown>;
-  return base.filter((ch) => Boolean(group?.[ch]));
-}
-
-export const PracticeScreen = () => {
-  const [letterType, setLetterType] = useState<LetterType>('uppercase');
-  const [phase, setPhase] = useState<PracticePhase>('setup');
-  const [currentIndex, setCurrentIndex] = useState<number>(0);
-  const [burstTrigger, setBurstTrigger] = useState<number>(0);
-  const [confettiCount, setConfettiCount] = useState<number>(95);
-  const [feedback, setFeedback] = useState<{ text: string; warning?: boolean }>({ text: '' });
-
-  const advanceTimerRef = useRef<number | null>(null);
-  const advancingRef = useRef<boolean>(false);
-
-  const alphabet = useMemo(() => getAlphabetForType(letterType), [letterType]);
-  const currentLetter = alphabet[currentIndex] ?? alphabet[0] ?? 'A';
-
-  const clearPendingAdvance = () => {
-    if (advanceTimerRef.current !== null) {
-      window.clearTimeout(advanceTimerRef.current);
-      advanceTimerRef.current = null;
-    }
-    advancingRef.current = false;
-  };
-
-  useEffect(() => {
-    return () => clearPendingAdvance();
-  }, []);
-
-  const handleStart = () => {
-    clearPendingAdvance();
+  const handleCategoryChange = (cat: LetterData['category']) => {
+    setSelectedCategory(cat);
     setCurrentIndex(0);
-    setFeedback({ text: '' });
-    setPhase('playing');
+    setShowConfetti(false);
   };
 
-  const handleBackToSetup = () => {
-    clearPendingAdvance();
-    setFeedback({ text: '' });
-    setPhase('setup');
+  const handleNext = () => {
+    setShowConfetti(false);
+    setCurrentIndex((prev) => (prev + 1) % filteredLetters.length);
   };
 
-  const handleCompleteLetter = () => {
-    if (advancingRef.current) return;
-    advancingRef.current = true;
-
-    const isLast = currentIndex + 1 >= alphabet.length;
-    setConfettiCount(isLast ? 150 : 95);
-    setBurstTrigger((n) => n + 1);
-
-    if (isLast) {
-      setFeedback({ text: `¡Genial! Has completado la "${currentLetter}" y todo el abecedario.` });
-      advanceTimerRef.current = window.setTimeout(() => {
-        advancingRef.current = false;
-        advanceTimerRef.current = null;
-        setPhase('finished');
-      }, 650);
-    } else {
-      const nextLetter = alphabet[currentIndex + 1];
-      setFeedback({ text: `¡Muy bien! Pasando a la "${nextLetter}"...` });
-      advanceTimerRef.current = window.setTimeout(() => {
-        advancingRef.current = false;
-        advanceTimerRef.current = null;
-        setCurrentIndex((idx) => idx + 1);
-        setFeedback({ text: '' });
-      }, 500);
-    }
+  const handlePrev = () => {
+    setShowConfetti(false);
+    setCurrentIndex((prev) => (prev - 1 + filteredLetters.length) % filteredLetters.length);
   };
 
-  const progressPct =
-    alphabet.length > 0 ? Math.round(((currentIndex + (phase === 'finished' ? 1 : 0)) / alphabet.length) * 100) : 0;
+  const handleComplete = () => {
+    setShowConfetti(true);
+  };
 
   return (
-    <div className="practice-page">
-      <ConfettiCanvas burstTrigger={burstTrigger} particleCount={confettiCount} />
+    <div className="practice-screen">
+      {showConfetti && <ConfettiCanvas />}
 
-      <div className="practice-container">
-        {phase === 'setup' && (
-          <section className="practice-card practice-setup-card" aria-label="Configurar práctica">
-            <h1 className="practice-title">Modo Práctica</h1>
-            <p className="practice-subtitle">
-              Elige el tipo de letra que quieres practicar. Recorrerás todas las letras desde la{' '}
-              <strong>A</strong> hasta la <strong>Z</strong> pasando automáticamente al acertar cada una.
-            </p>
+      <header className="practice-header">
+        <div className="category-tabs">
+          <button
+            className={selectedCategory === 'print-uppercase' ? 'active' : ''}
+            onClick={() => handleCategoryChange('print-uppercase')}
+          >
+            Mayúsculas Imprenta
+          </button>
+          <button
+            className={selectedCategory === 'print-lowercase' ? 'active' : ''}
+            onClick={() => handleCategoryChange('print-lowercase')}
+          >
+            Minúsculas Imprenta
+          </button>
+          <button
+            className={selectedCategory === 'uppercase' ? 'active' : ''}
+            onClick={() => handleCategoryChange('uppercase')}
+          >
+            Mayúsculas Ligada
+          </button>
+          <button
+            className={selectedCategory === 'lowercase' ? 'active' : ''}
+            onClick={() => handleCategoryChange('lowercase')}
+          >
+            Minúsculas Ligada
+          </button>
+        </div>
 
-            <label className="practice-field">
-              Tipo de letra (letterType):
-              <select
-                className="practice-select"
-                value={letterType}
-                onChange={(e) => setLetterType(e.target.value as LetterType)}
-              >
-                {LETTER_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+        {/* Controles de visualización del contorno y de la página PDF */}
+        <div className="practice-toggles" style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+          <button
+            type="button"
+            onClick={() => setShowOutline((prev) => !prev)}
+            className={`toggle-btn ${showOutline ? 'active' : ''}`}
+            style={{
+              padding: '8px 14px',
+              borderRadius: '10px',
+              border: '2px solid #222',
+              backgroundColor: showOutline ? '#222' : '#fff',
+              color: showOutline ? '#fff' : '#222',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {showOutline ? 'Ocultar contorno' : 'Mostrar contorno'}
+          </button>
 
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.25rem' }}>
-              <button
-                type="button"
-                className="practice-btn practice-btn-primary"
-                onClick={handleStart}
-              >
-                Iniciar
-              </button>
-            </div>
-          </section>
+          {currentLetter?.pdfPage && (
+            <button
+              type="button"
+              onClick={() => setShowPdfReference((prev) => !prev)}
+              className={`toggle-btn ${showPdfReference ? 'active' : ''}`}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '10px',
+                border: '2px solid #222',
+                backgroundColor: showPdfReference ? '#222' : '#fff',
+                color: showPdfReference ? '#fff' : '#222',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {showPdfReference ? 'Ocultar página PDF' : 'Mostrar página PDF'}
+            </button>
+          )}
+        </div>
+      </header>
+
+      <main className="practice-main">
+        <button className="nav-arrow" onClick={handlePrev} aria-label="Letra anterior">
+          ◀
+        </button>
+
+        {currentLetter && (
+          <WritingPractice
+            letter={currentLetter}
+            showOutline={showOutline}
+            showPdfReference={showPdfReference}
+            onComplete={handleComplete}
+          />
         )}
 
-        {phase === 'playing' && (
-          <>
-            <div className="practice-topbar">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                <span className="practice-letter-badge" aria-label={`Letra actual ${currentLetter}`}>
-                  {currentLetter}
-                </span>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '1rem', color: '#0f172a' }}>
-                    Letra {currentLetter} ({currentIndex + 1} de {alphabet.length})
-                  </div>
-                  <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                    {LETTER_TYPE_OPTIONS.find((o) => o.value === letterType)?.label}
-                  </div>
-                </div>
-              </div>
+        <button className="nav-arrow" onClick={handleNext} aria-label="Siguiente letra">
+          ▶
+        </button>
+      </main>
 
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button type="button" className="practice-btn" onClick={handleStart}>
-                  ↺ Reiniciar A–Z
-                </button>
-                <button type="button" className="practice-btn" onClick={handleBackToSetup}>
-                  Cambiar tipo
-                </button>
-              </div>
-
-              <div className="practice-progress-track" aria-label="Progreso del abecedario">
-                <div className="practice-progress-fill" style={{ width: `${progressPct}%` }} />
-              </div>
-
-              <div className="practice-alphabet-strip" aria-hidden="true">
-                {alphabet.map((ch, idx) => (
-                  <span
-                    key={ch}
-                    className="practice-alpha-pill"
-                    data-state={idx < currentIndex ? 'done' : idx === currentIndex ? 'current' : 'pending'}
-                  >
-                    {ch}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="practice-canvas-card">
-              <p className="practice-feedback" role="status" data-warning={feedback.warning || undefined}>
-                {feedback.text}
-              </p>
-
-              <WritingPractice
-                key={`${letterType}-${currentLetter}`}
-                letter={currentLetter}
-                showDirectionArrows={true}
-                withPathNumbers={true}
-                letterType={letterType}
-                onComplete={handleCompleteLetter}
-                onStartLetterInWrongPosition={() =>
-                  setFeedback({ text: 'Empieza desde el círculo verde marcado con el número 1.', warning: true })
-                }
-                onLetterPathFailed={() =>
-                  setFeedback({ text: 'Te saliste del trazo, inténtalo de nuevo.', warning: true })
-                }
-                letterGuideLine="upper"
-              />
-            </div>
-          </>
-        )}
-
-        {phase === 'finished' && (
-          <section className="practice-card practice-setup-card" aria-label="Práctica completada">
-            <h1 className="practice-title">¡Abecedario completado!</h1>
-            <p className="practice-subtitle">
-              Has trazado correctamente todas las letras desde la <strong>{alphabet[0]}</strong> hasta la{' '}
-              <strong>{alphabet[alphabet.length - 1]}</strong> en{' '}
-              <strong>{LETTER_TYPE_OPTIONS.find((o) => o.value === letterType)?.label}</strong>.
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="practice-btn practice-btn-primary"
-                onClick={handleStart}
-              >
-                Volver a practicar (A–Z)
-              </button>
-              <button type="button" className="practice-btn" onClick={handleBackToSetup}>
-                Elegir otro tipo
-              </button>
-            </div>
-          </section>
-        )}
-      </div>
+      <footer className="letter-selector-bar">
+        {filteredLetters.map((item, idx) => (
+          <button
+            key={item.char}
+            onClick={() => {
+              setCurrentIndex(idx);
+              setShowConfetti(false);
+            }}
+            className={idx === currentIndex ? 'active' : ''}
+            style={{
+              backgroundColor: idx === currentIndex ? item.bgColor || '#222' : undefined,
+            }}
+          >
+            {item.char}
+          </button>
+        ))}
+      </footer>
     </div>
   );
 };
+
+export const Practice = PracticeScreen;
+export default PracticeScreen;

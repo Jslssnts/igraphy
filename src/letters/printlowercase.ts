@@ -1,423 +1,338 @@
-export const PrintLowercaseLetters = {
-  a: {
-    strokes: [
-      [
-        { x: 0.7, y: 0.48 },
-        { x: 0.63, y: 0.41 },
-        { x: 0.51, y: 0.38 },
-        { x: 0.39, y: 0.42 },
-        { x: 0.32, y: 0.52 },
-        { x: 0.32, y: 0.65 },
-        { x: 0.39, y: 0.76 },
-        { x: 0.51, y: 0.81 },
-        { x: 0.63, y: 0.76 },
-        { x: 0.7, y: 0.67 },
-      ],
-      [
-        { x: 0.7, y: 0.4 },
-        { x: 0.7, y: 0.83 },
-      ],
-    ],
-  },
+import { LetterData } from "../letters";
 
-  b: {
-    strokes: [
-      [
-        { x: 0.32, y: 0.15 },
-        { x: 0.32, y: 0.85 },
-      ],
-      [
-        { x: 0.32, y: 0.5 },
-        { x: 0.42, y: 0.41 },
-        { x: 0.55, y: 0.39 },
-        { x: 0.66, y: 0.46 },
-        { x: 0.7, y: 0.6 },
-        { x: 0.66, y: 0.74 },
-        { x: 0.55, y: 0.81 },
-        { x: 0.42, y: 0.77 },
-        { x: 0.32, y: 0.68 },
-      ],
-    ],
-  },
+const BG_CORAL = "#F16667";
+const BG_ORANGE = "#F79D54";
+const BG_YELLOW = "#F7DC59";
+const BG_GREEN = "#70CD4E";
+const BG_BLUE = "#36B5F2";
+const BG_PINK = "#F4629C";
 
-  c: {
-    strokes: [
-      [
-        { x: 0.7, y: 0.46 },
-        { x: 0.61, y: 0.4 },
-        { x: 0.49, y: 0.39 },
-        { x: 0.38, y: 0.45 },
-        { x: 0.32, y: 0.55 },
-        { x: 0.32, y: 0.67 },
-        { x: 0.39, y: 0.77 },
-        { x: 0.5, y: 0.81 },
-        { x: 0.62, y: 0.77 },
-        { x: 0.7, y: 0.7 },
-      ],
+export const printLowercaseLetters: LetterData[] = [
+  {
+    char: "a",
+    name: "a (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_CORAL,
+    pdfPage: 2,
+    traces: [
+      { id: 1, d: "M 135 165 C 165 130 265 130 265 195 L 265 340" },
+      {
+        id: 2,
+        d: "M 265 225 C 125 225 120 340 205 340 C 240 340 265 320 265 300",
+      },
     ],
   },
-
-  d: {
-    strokes: [
-      [
-        { x: 0.68, y: 0.15 },
-        { x: 0.68, y: 0.85 },
-      ],
-      [
-        { x: 0.68, y: 0.5 },
-        { x: 0.58, y: 0.41 },
-        { x: 0.45, y: 0.39 },
-        { x: 0.34, y: 0.46 },
-        { x: 0.3, y: 0.6 },
-        { x: 0.34, y: 0.74 },
-        { x: 0.45, y: 0.81 },
-        { x: 0.58, y: 0.77 },
-        { x: 0.68, y: 0.68 },
-      ],
+  {
+    char: "b",
+    name: "b (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_ORANGE,
+    pdfPage: 3,
+    traces: [
+      { id: 1, d: "M 135 65 L 135 340" },
+      {
+        id: 2,
+        d: "M 135 180 C 175 135 280 145 280 245 C 280 345 175 355 135 310",
+      },
     ],
   },
-
-  e: {
-    strokes: [
-      [
-        { x: 0.31, y: 0.6 },
-        { x: 0.7, y: 0.6 },
-        { x: 0.67, y: 0.5 },
-        { x: 0.59, y: 0.42 },
-        { x: 0.47, y: 0.4 },
-        { x: 0.37, y: 0.46 },
-        { x: 0.31, y: 0.57 },
-        { x: 0.32, y: 0.69 },
-        { x: 0.4, y: 0.77 },
-        { x: 0.52, y: 0.81 },
-        { x: 0.65, y: 0.76 },
-      ],
+  {
+    char: "c",
+    name: "c (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_YELLOW,
+    pdfPage: 4,
+    traces: [
+      {
+        id: 1,
+        d: "M 275 180 C 235 130 125 140 125 245 C 125 350 235 360 275 310",
+      },
     ],
   },
-
-  f: {
-    strokes: [
-      [
-        { x: 0.62, y: 0.25 },
-        { x: 0.57, y: 0.18 },
-        { x: 0.49, y: 0.16 },
-        { x: 0.42, y: 0.22 },
-        { x: 0.4, y: 0.34 },
-        { x: 0.4, y: 0.85 },
-      ],
-      [
-        { x: 0.29, y: 0.43 },
-        { x: 0.64, y: 0.43 },
-      ],
+  {
+    char: "d",
+    name: "d (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_GREEN,
+    pdfPage: 5,
+    traces: [
+      {
+        id: 1,
+        d: "M 265 180 C 225 135 120 145 120 245 C 120 345 225 355 265 310",
+      },
+      { id: 2, d: "M 265 65 L 265 340" },
     ],
   },
-
-  g: {
-    strokes: [
-      [
-        { x: 0.68, y: 0.4 },
-        { x: 0.58, y: 0.38 },
-        { x: 0.45, y: 0.4 },
-        { x: 0.35, y: 0.48 },
-        { x: 0.32, y: 0.61 },
-        { x: 0.38, y: 0.74 },
-        { x: 0.5, y: 0.8 },
-        { x: 0.61, y: 0.75 },
-        { x: 0.68, y: 0.65 },
-      ],
-      [
-        { x: 0.68, y: 0.4 },
-        { x: 0.68, y: 0.84 },
-        { x: 0.63, y: 0.92 },
-        { x: 0.52, y: 0.96 },
-        { x: 0.4, y: 0.92 },
-        { x: 0.34, y: 0.86 },
-      ],
+  {
+    char: "e",
+    name: "e (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_BLUE,
+    pdfPage: 6,
+    traces: [
+      { id: 1, d: "M 125 240 L 280 240" },
+      {
+        id: 2,
+        d: "M 280 240 C 280 140 120 140 120 245 C 120 350 245 355 275 310",
+      },
     ],
   },
-
-  h: {
-    strokes: [
-      [
-        { x: 0.31, y: 0.15 },
-        { x: 0.31, y: 0.85 },
-      ],
-      [
-        { x: 0.31, y: 0.55 },
-        { x: 0.4, y: 0.44 },
-        { x: 0.52, y: 0.4 },
-        { x: 0.63, y: 0.46 },
-        { x: 0.68, y: 0.58 },
-        { x: 0.68, y: 0.85 },
-      ],
+  {
+    char: "f",
+    name: "f (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_PINK,
+    pdfPage: 7,
+    traces: [
+      { id: 1, d: "M 255 85 C 225 55 180 70 180 125 L 180 340" },
+      { id: 2, d: "M 130 175 L 235 175" },
     ],
   },
-
-  i: {
-    strokes: [
-      [
-        { x: 0.5, y: 0.4 },
-        { x: 0.5, y: 0.85 },
-      ],
-      [
-        { x: 0.5, y: 0.2 },
-        { x: 0.5, y: 0.2 },
-      ],
+  {
+    char: "g",
+    name: "g (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_CORAL,
+    pdfPage: 8,
+    traces: [
+      {
+        id: 1,
+        d: "M 265 180 C 225 135 125 145 125 235 C 125 325 225 335 265 290",
+      },
+      { id: 2, d: "M 265 150 L 265 335 C 265 395 165 400 135 365" },
     ],
   },
-
-  j: {
-    strokes: [
-      [
-        { x: 0.58, y: 0.4 },
-        { x: 0.58, y: 0.83 },
-        { x: 0.53, y: 0.93 },
-        { x: 0.43, y: 0.96 },
-        { x: 0.35, y: 0.91 },
-      ],
-      [
-        { x: 0.58, y: 0.2 },
-        { x: 0.58, y: 0.2 },
-      ],
+  {
+    char: "h",
+    name: "h (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_PINK,
+    pdfPage: 9,
+    traces: [
+      { id: 1, d: "M 135 65 L 135 340" },
+      { id: 2, d: "M 135 205 C 165 140 270 145 270 215 L 270 340" },
     ],
   },
-
-  k: {
-    strokes: [
-      [
-        { x: 0.31, y: 0.15 },
-        { x: 0.31, y: 0.85 },
-      ],
-      [
-        { x: 0.67, y: 0.4 },
-        { x: 0.31, y: 0.62 },
-        { x: 0.69, y: 0.85 },
-      ],
+  {
+    char: "i",
+    name: "i (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_YELLOW,
+    pdfPage: 10,
+    traces: [
+      { id: 1, d: "M 200 155 L 200 340" },
+      { id: 2, d: "M 200 95 L 200 102" },
     ],
   },
-
-  l: {
-    strokes: [
-      [
-        { x: 0.5, y: 0.15 },
-        { x: 0.5, y: 0.85 },
-      ],
+  {
+    char: "j",
+    name: "j (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_ORANGE,
+    pdfPage: 11,
+    traces: [
+      { id: 1, d: "M 225 155 L 225 335 C 225 390 155 390 145 350" },
+      { id: 2, d: "M 225 95 L 225 102" },
     ],
   },
-
-  m: {
-    strokes: [
-      [
-        { x: 0.25, y: 0.85 },
-        { x: 0.25, y: 0.43 },
-        { x: 0.34, y: 0.39 },
-        { x: 0.44, y: 0.43 },
-        { x: 0.48, y: 0.54 },
-        { x: 0.48, y: 0.85 },
-      ],
-      [
-        { x: 0.48, y: 0.54 },
-        { x: 0.56, y: 0.43 },
-        { x: 0.66, y: 0.4 },
-        { x: 0.74, y: 0.47 },
-        { x: 0.76, y: 0.58 },
-        { x: 0.76, y: 0.85 },
-      ],
+  {
+    char: "k",
+    name: "k (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_YELLOW,
+    pdfPage: 12,
+    traces: [
+      { id: 1, d: "M 135 65 L 135 340" },
+      { id: 2, d: "M 265 160 L 145 255" },
+      { id: 3, d: "M 185 225 L 270 340" },
     ],
   },
-
-  n: {
-    strokes: [
-      [
-        { x: 0.31, y: 0.85 },
-        { x: 0.31, y: 0.43 },
-        { x: 0.41, y: 0.39 },
-        { x: 0.54, y: 0.42 },
-        { x: 0.65, y: 0.51 },
-        { x: 0.68, y: 0.63 },
-        { x: 0.68, y: 0.85 },
-      ],
+  {
+    char: "l",
+    name: "l (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_GREEN,
+    pdfPage: 13,
+    traces: [{ id: 1, d: "M 200 65 L 200 340" }],
+  },
+  {
+    char: "m",
+    name: "m (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_BLUE,
+    pdfPage: 14,
+    traces: [
+      { id: 1, d: "M 95 155 L 95 340" },
+      { id: 2, d: "M 95 200 C 120 140 200 145 200 210 L 200 340" },
+      { id: 3, d: "M 200 200 C 225 140 305 145 305 210 L 305 340" },
     ],
   },
-
-  o: {
-    strokes: [
-      [
-        { x: 0.5, y: 0.39 },
-        { x: 0.39, y: 0.42 },
-        { x: 0.32, y: 0.51 },
-        { x: 0.3, y: 0.63 },
-        { x: 0.35, y: 0.75 },
-        { x: 0.45, y: 0.81 },
-        { x: 0.56, y: 0.81 },
-        { x: 0.66, y: 0.75 },
-        { x: 0.7, y: 0.63 },
-        { x: 0.68, y: 0.51 },
-        { x: 0.61, y: 0.42 },
-        { x: 0.5, y: 0.39 },
-      ],
+  {
+    char: "n",
+    name: "n (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_PINK,
+    pdfPage: 15,
+    traces: [
+      { id: 1, d: "M 135 155 L 135 340" },
+      { id: 2, d: "M 135 205 C 165 140 270 145 270 215 L 270 340" },
     ],
   },
-
-  p: {
-    strokes: [
-      [
-        { x: 0.32, y: 0.4 },
-        { x: 0.32, y: 0.95 },
-      ],
-      [
-        { x: 0.32, y: 0.5 },
-        { x: 0.42, y: 0.41 },
-        { x: 0.55, y: 0.4 },
-        { x: 0.66, y: 0.47 },
-        { x: 0.7, y: 0.6 },
-        { x: 0.66, y: 0.73 },
-        { x: 0.55, y: 0.8 },
-        { x: 0.42, y: 0.76 },
-        { x: 0.32, y: 0.68 },
-      ],
+  {
+    char: "ñ",
+    name: "ñ (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_CORAL,
+    pdfPage: 16,
+    traces: [
+      { id: 1, d: "M 135 175 L 135 340" },
+      { id: 2, d: "M 135 220 C 165 160 270 165 270 230 L 270 340" },
+      { id: 3, d: "M 150 115 C 180 95 220 135 250 115" },
     ],
   },
-
-  q: {
-    strokes: [
-      [
-        { x: 0.68, y: 0.4 },
-        { x: 0.68, y: 0.95 },
-      ],
-      [
-        { x: 0.68, y: 0.5 },
-        { x: 0.58, y: 0.41 },
-        { x: 0.45, y: 0.39 },
-        { x: 0.34, y: 0.46 },
-        { x: 0.3, y: 0.6 },
-        { x: 0.34, y: 0.74 },
-        { x: 0.45, y: 0.81 },
-        { x: 0.58, y: 0.77 },
-        { x: 0.68, y: 0.68 },
-      ],
+  {
+    char: "o",
+    name: "o (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_GREEN,
+    pdfPage: 17,
+    traces: [
+      {
+        id: 1,
+        d: "M 200 150 C 115 150 115 340 200 340 C 285 340 285 150 200 150",
+      },
     ],
   },
-
-  r: {
-    strokes: [
-      [
-        { x: 0.32, y: 0.85 },
-        { x: 0.32, y: 0.42 },
-        { x: 0.42, y: 0.39 },
-        { x: 0.54, y: 0.41 },
-        { x: 0.63, y: 0.49 },
-      ],
+  {
+    char: "p",
+    name: "p (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_BLUE,
+    pdfPage: 18,
+    traces: [
+      { id: 1, d: "M 135 155 L 135 390" },
+      {
+        id: 2,
+        d: "M 135 180 C 175 135 280 145 280 240 C 280 335 175 345 135 300",
+      },
     ],
   },
-
-  s: {
-    strokes: [
-      [
-        { x: 0.68, y: 0.45 },
-        { x: 0.58, y: 0.4 },
-        { x: 0.45, y: 0.4 },
-        { x: 0.35, y: 0.46 },
-        { x: 0.38, y: 0.55 },
-        { x: 0.52, y: 0.6 },
-        { x: 0.64, y: 0.65 },
-        { x: 0.67, y: 0.74 },
-        { x: 0.57, y: 0.81 },
-        { x: 0.43, y: 0.81 },
-        { x: 0.32, y: 0.75 },
-      ],
+  {
+    char: "q",
+    name: "q (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_ORANGE,
+    pdfPage: 19,
+    traces: [
+      {
+        id: 1,
+        d: "M 265 180 C 225 135 120 145 120 240 C 120 335 225 345 265 300",
+      },
+      { id: 2, d: "M 265 155 L 265 390 L 300 355" },
     ],
   },
-
-  t: {
-    strokes: [
-      [
-        { x: 0.5, y: 0.22 },
-        { x: 0.5, y: 0.77 },
-        { x: 0.55, y: 0.83 },
-        { x: 0.65, y: 0.81 },
-      ],
-      [
-        { x: 0.3, y: 0.42 },
-        { x: 0.66, y: 0.42 },
-      ],
+  {
+    char: "r",
+    name: "r (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_CORAL,
+    pdfPage: 20,
+    traces: [
+      { id: 1, d: "M 155 155 L 155 340" },
+      { id: 2, d: "M 155 215 C 175 155 235 150 265 175" },
     ],
   },
-
-  u: {
-    strokes: [
-      [
-        { x: 0.32, y: 0.4 },
-        { x: 0.32, y: 0.68 },
-        { x: 0.38, y: 0.77 },
-        { x: 0.49, y: 0.81 },
-        { x: 0.6, y: 0.76 },
-        { x: 0.68, y: 0.67 },
-        { x: 0.68, y: 0.4 },
-      ],
+  {
+    char: "s",
+    name: "s (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_GREEN,
+    pdfPage: 21,
+    traces: [
+      {
+        id: 1,
+        d: "M 255 180 C 230 140 135 140 135 195 C 135 250 265 240 265 295 C 265 350 155 350 130 305",
+      },
     ],
   },
-
-  v: {
-    strokes: [
-      [
-        { x: 0.28, y: 0.4 },
-        { x: 0.5, y: 0.82 },
-        { x: 0.72, y: 0.4 },
-      ],
+  {
+    char: "t",
+    name: "t (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_YELLOW,
+    pdfPage: 22,
+    traces: [
+      { id: 1, d: "M 195 85 L 195 305 C 195 340 230 345 255 330" },
+      { id: 2, d: "M 140 165 L 250 165" },
     ],
   },
-
-  w: {
-    strokes: [
-      [
-        { x: 0.2, y: 0.4 },
-        { x: 0.31, y: 0.82 },
-        { x: 0.5, y: 0.52 },
-        { x: 0.69, y: 0.82 },
-        { x: 0.8, y: 0.4 },
-      ],
+  {
+    char: "u",
+    name: "u (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_BLUE,
+    pdfPage: 23,
+    traces: [
+      { id: 1, d: "M 135 155 L 135 275 C 135 345 245 345 265 280" },
+      { id: 2, d: "M 265 155 L 265 340" },
     ],
   },
-
-  x: {
-    strokes: [
-      [
-        { x: 0.3, y: 0.4 },
-        { x: 0.7, y: 0.82 },
-      ],
-      [
-        { x: 0.7, y: 0.4 },
-        { x: 0.3, y: 0.82 },
-      ],
+  {
+    char: "v",
+    name: "v (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_PINK,
+    pdfPage: 24,
+    traces: [
+      { id: 1, d: "M 125 155 L 200 340" },
+      { id: 2, d: "M 275 155 L 200 340" },
     ],
   },
-
-  y: {
-    strokes: [
-      [
-        { x: 0.3, y: 0.4 },
-        { x: 0.5, y: 0.65 },
-        { x: 0.7, y: 0.4 },
-      ],
-      [
-        { x: 0.7, y: 0.4 },
-        { x: 0.64, y: 0.72 },
-        { x: 0.57, y: 0.88 },
-        { x: 0.48, y: 0.94 },
-        { x: 0.38, y: 0.92 },
-      ],
+  {
+    char: "w",
+    name: "w (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_CORAL,
+    pdfPage: 25,
+    traces: [
+      { id: 1, d: "M 95 155 L 145 340" },
+      { id: 2, d: "M 145 340 L 200 205" },
+      { id: 3, d: "M 200 205 L 255 340" },
+      { id: 4, d: "M 255 340 L 305 155" },
     ],
   },
-
-  z: {
-    strokes: [
-      [
-        { x: 0.3, y: 0.4 },
-        { x: 0.7, y: 0.4 },
-        { x: 0.3, y: 0.82 },
-        { x: 0.7, y: 0.82 },
-      ],
+  {
+    char: "x",
+    name: "x (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_ORANGE,
+    pdfPage: 26,
+    traces: [
+      { id: 1, d: "M 130 155 L 270 340" },
+      { id: 2, d: "M 270 155 L 130 340" },
     ],
   },
-};
+  {
+    char: "y",
+    name: "y (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_YELLOW,
+    pdfPage: 27,
+    traces: [
+      { id: 1, d: "M 130 155 L 200 325" },
+      { id: 2, d: "M 270 155 L 160 390" },
+    ],
+  },
+  {
+    char: "z",
+    name: "z (Imprenta)",
+    category: "print-lowercase",
+    bgColor: BG_GREEN,
+    pdfPage: 28,
+    traces: [
+      { id: 1, d: "M 135 155 L 265 155" },
+      { id: 2, d: "M 265 155 L 135 340" },
+      { id: 3, d: "M 135 340 L 265 340" },
+    ],
+  },
+];
