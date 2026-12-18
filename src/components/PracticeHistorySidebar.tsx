@@ -1,10 +1,13 @@
 import React, { useRef } from 'react';
-import { CompletedLetterRecord } from '../types/practiceHistory';
+import { CompletedLetterRecord, SyncStatus } from '../types/practiceHistory';
 import './PracticeHistorySidebar.css';
 
 interface PracticeHistorySidebarProps {
     records: CompletedLetterRecord[];
     selectedRecordId: string | null;
+    studentName?: string;
+    testCode?: string | null;
+    syncStatus?: SyncStatus;
     onSelectRecord: (record: CompletedLetterRecord) => void;
     onExportSession: () => void;
     onImportSession: (file: File) => void;
@@ -15,9 +18,21 @@ function formatTime(timestamp: number): string {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
+const SYNC_LABELS: Record<SyncStatus, string> = {
+    'local-only': 'Modo local',
+    idle: 'Listo para enviar',
+    syncing: 'Sincronizando...',
+    synced: 'Guardado en clase',
+    'pending-offline': 'Pendiente sin conexión',
+    error: 'Error al sincronizar',
+};
+
 export const PracticeHistorySidebar: React.FC<PracticeHistorySidebarProps> = ({
     records,
     selectedRecordId,
+    studentName,
+    testCode,
+    syncStatus,
     onSelectRecord,
     onExportSession,
     onImportSession,
@@ -38,6 +53,24 @@ export const PracticeHistorySidebar: React.FC<PracticeHistorySidebarProps> = ({
                 <h2 className="history-sidebar-title">Historial de sesión</h2>
                 <span className="history-count-badge">{records.length}</span>
             </div>
+
+            {(studentName || testCode || syncStatus) && (
+                <div className="history-student-banner">
+                    {studentName && (
+                        <div className="history-student-name" title={studentName}>
+                            {studentName}
+                        </div>
+                    )}
+                    <div className="history-student-meta">
+                        {testCode && <span className="history-code-pill">{testCode}</span>}
+                        {syncStatus && (
+                            <span className={`history-sync-pill ${syncStatus}`}>
+                                {SYNC_LABELS[syncStatus]}
+                            </span>
+                        )}
+                    </div>
+                </div>
+            )}
 
             <div className="history-io-bar">
                 <button

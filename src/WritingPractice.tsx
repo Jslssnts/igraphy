@@ -13,6 +13,7 @@ export interface WritingPracticeProps {
     onComplete?: (finalAccuracy: number, recordedStrokes: RecordedStroke[], durationMs: number) => void;
     onStrokeError?: () => void;
     onAccuracyChange?: (accuracy: number) => void;
+    onAttemptUpdate?: (attemptedStrokes: RecordedStroke[]) => void;
 }
 
 export interface WritingPracticeRef {
@@ -103,7 +104,7 @@ function drawDirectionArrow(ctx: CanvasRenderingContext2D, x: number, y: number,
 }
 
 export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticeProps>(
-    ({ letter, showGuides = true, onComplete, onStrokeError, onAccuracyChange }, ref) => {
+    ({ letter, showGuides = true, onComplete, onStrokeError, onAccuracyChange, onAttemptUpdate }, ref) => {
         const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
         const [currentStrokeIndex, setCurrentStrokeIndex] = useState<number>(0);
@@ -120,6 +121,9 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
 
         const onCompleteRef = useRef(onComplete);
         onCompleteRef.current = onComplete;
+
+        const onAttemptUpdateRef = useRef(onAttemptUpdate);
+        onAttemptUpdateRef.current = onAttemptUpdate;
 
         const progressIndexRef = useRef<number>(0);
         const completedScoresRef = useRef<number[]>([]);
@@ -416,6 +420,9 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                     status: 'error',
                     reason: 'deviation',
                 });
+                onAttemptUpdateRef.current?.(
+                    attemptHistoryRef.current.map((s) => ({ ...s, points: [...s.points] }))
+                );
 
                 activePointScoresRef.current.push(0);
                 onAccuracyChangeRef.current?.(calculateOverallAccuracy());
@@ -451,6 +458,9 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                         status: 'error',
                         reason: 'wrong-start',
                     });
+                    onAttemptUpdateRef.current?.(
+                        attemptHistoryRef.current.map((s) => ({ ...s, points: [...s.points] }))
+                    );
                 }
                 return;
             }
@@ -485,6 +495,9 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                     strokeIndex: currentStrokeIndex,
                     status: 'completed',
                 });
+                onAttemptUpdateRef.current?.(
+                    attemptHistoryRef.current.map((s) => ({ ...s, points: [...s.points] }))
+                );
 
                 const nextCompleted = [...completedStrokes, currentPoints];
                 setCompletedStrokes(nextCompleted);
@@ -515,6 +528,9 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                         status: 'error',
                         reason: 'incomplete',
                     });
+                    onAttemptUpdateRef.current?.(
+                        attemptHistoryRef.current.map((s) => ({ ...s, points: [...s.points] }))
+                    );
                 }
                 activeUserPointsRef.current = [];
                 setActiveUserPoints([]);

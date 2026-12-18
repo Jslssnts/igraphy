@@ -36,6 +36,66 @@
   border-radius: 999px;
 }
 
+.history-student-banner {
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid #f1f5f9;
+  background-color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.history-student-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-student-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.history-code-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  background-color: #e0e7ff;
+  color: #3730a3;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.history-sync-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: #f1f5f9;
+  color: #475569;
+}
+
+.history-sync-pill.synced {
+  background-color: #dcfce7;
+  color: #15803d;
+}
+
+.history-sync-pill.syncing {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+}
+
+.history-sync-pill.pending-offline,
+.history-sync-pill.error {
+  background-color: #fef3c7;
+  color: #b45309;
+}
+
 .history-io-bar {
   display: flex;
   gap: 0.4rem;

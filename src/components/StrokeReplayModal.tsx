@@ -5,13 +5,20 @@ import './StrokeReplayModal.css';
 
 interface StrokeReplayModalProps {
     record: CompletedLetterRecord | null;
+    studentName?: string;
+    testTitle?: string;
     onClose: () => void;
 }
 
 const CANVAS_SIZE = 420;
 const STROKE_WIDTH = 34;
 
-export const StrokeReplayModal: React.FC<StrokeReplayModalProps> = ({ record, onClose }) => {
+export const StrokeReplayModal: React.FC<StrokeReplayModalProps> = ({
+    record,
+    studentName,
+    testTitle,
+    onClose,
+}) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const [isPlaying, setIsPlaying] = useState<boolean>(true);
     const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
@@ -224,8 +231,10 @@ export const StrokeReplayModal: React.FC<StrokeReplayModalProps> = ({ record, on
                     <div>
                         <h3 className="replay-title">
                             Reproducción de letra "{record.char}"
+                            {studentName ? ` · ${studentName}` : ''}
                         </h3>
                         <span className="replay-subtitle">
+                            {testTitle ? `${testTitle} · ` : ''}
                             Precisión: <strong>{record.accuracy}%</strong> · Correctos: <strong>{completedCount}</strong> · Errores: <strong>{errorCount}</strong> · Duración: {(totalDuration / 1000).toFixed(1)}s
                         </span>
                     </div>

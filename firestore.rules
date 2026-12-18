@@ -1,0 +1,240 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: tests
+// Document ID: {testCode} (1..64 chars, e.g., "AULA-4829")
+// Fields:
+//   - id: string (required, immutable, must equal testCode)
+//   - code: string (required, immutable, must equal testCode)
+//   - teacherId: string (required, immutable, must equal creator's auth.uid, 1..128 chars)
+//   - teacherName: string (required, 0..120 chars)
+//   - title: string (required, 1..120 chars)
+//   - category: string (required, enum: 'print-lowercase' | 'print-uppercase')
+//   - letters: list (optional, max 100 items)
+//   - isActive: bool (required)
+//   - createdAt: number (required, immutable, >= 0)
+//
+// Subcollection: tests/{testCode}/submissions
+// Document ID: {submissionId} (1..128 chars, matches deviceSessionId)
+// Fields:
+//   - id: string (required, immutable, must equal submissionId)
+//   - deviceSessionId: string (required, immutable, must equal submissionId)
+//   - testId: string (required, immutable, must equal testCode)
+//   - testCode: string (required, immutable, must equal testCode)
+//   - teacherId: string (required, immutable, must match parent test's teacherId, 1..128 chars)
+//   - student: map (required, exact keys: firstName, lastName, normalizedFullName)
+//       - firstName: string (required, 1..80 chars)
+//       - lastName: string (required, 1..80 chars)
+//       - normalizedFullName: string (required, 1..170 chars)
+//   - records: list (required, max 200 items)
+//   - inProgressAttempts: list (optional, max 50 items)
+//   - submittedAt: number (required, >= 0)
+//   - updatedAt: number (required, >= 0)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated via Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user matches a given UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('teacherId' in request.resource.data) ||
+             request.resource.data.teacherId == request.auth.uid;
+    }
+
+    // Ensure teacherId field is not modified on update
+    function uidNotModified() {
+      return !('teacherId' in request.resource.data) ||
+             request.resource.data.teacherId == resource.data.teacherId;
+    }
+
+    // Validate required fields exist in a map/document
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the document/map contains only allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a string's type and inclusive length bounds
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate that a value is a list within max size
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    // Validate that a value is a non-negative number (int or float)
+    function isNonNegativeNumber(val) {
+      return val is number && val >= 0;
+    }
+
+    // Parent test helpers for the submissions subcollection
+    function parentTestExists(testCode) {
+      return exists(/databases/$(database)/documents/tests/$(testCode));
+    }
+
+    function getParentTest(testCode) {
+      return get(/databases/$(database)/documents/tests/$(testCode));
+    }
+
+    function isParentTestActive(testCode) {
+      return parentTestExists(testCode) && getParentTest(testCode).data.isActive == true;
+    }
+
+    function isParentTestOwner(testCode) {
+      return isAuthenticated() &&
+             parentTestExists(testCode) &&
+             getParentTest(testCode).data.teacherId == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidClassroomTest(data, testCode) {
+      let requiredFields = [
+        'id', 'code', 'teacherId', 'teacherName',
+        'title', 'category', 'isActive', 'createdAt'
+      ];
+      let allowedFields = [
+        'id', 'code', 'teacherId', 'teacherName',
+        'title', 'category', 'letters', 'isActive', 'createdAt'
+      ];
+
+      return hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(testCode, 1, 64) &&
+             data.id is string && data.id == testCode &&
+             data.code is string && data.code == testCode &&
+             isValidString(data.teacherId, 1, 128) &&
+             isValidString(data.teacherName, 0, 120) &&
+             isValidString(data.title, 1, 120) &&
+             data.category in ['print-lowercase', 'print-uppercase'] &&
+             (!('letters' in data) || isValidList(data.letters, 100)) &&
+             data.isActive is bool &&
+             isNonNegativeNumber(data.createdAt);
+    }
+
+    function isValidStudentIdentity(student) {
+      let requiredKeys = ['firstName', 'lastName', 'normalizedFullName'];
+      return student is map &&
+             hasRequiredFields(student, requiredKeys) &&
+             hasOnlyAllowedFields(student, requiredKeys) &&
+             isValidString(student.firstName, 1, 80) &&
+             isValidString(student.lastName, 1, 80) &&
+             isValidString(student.normalizedFullName, 1, 170);
+    }
+
+    function isValidStudentSubmission(data, testCode, submissionId) {
+      let requiredFields = [
+        'id', 'deviceSessionId', 'testId', 'testCode',
+        'teacherId', 'student', 'records', 'submittedAt', 'updatedAt'
+      ];
+      let allowedFields = [
+        'id', 'deviceSessionId', 'testId', 'testCode',
+        'teacherId', 'student', 'records', 'inProgressAttempts',
+        'submittedAt', 'updatedAt'
+      ];
+
+      return hasRequiredFields(data, requiredFields) &&
+             hasOnlyAllowedFields(data, allowedFields) &&
+             isValidString(submissionId, 1, 128) &&
+             isValidString(testCode, 1, 64) &&
+             data.id is string && data.id == submissionId &&
+             data.deviceSessionId is string && data.deviceSessionId == submissionId &&
+             data.testId is string && data.testId == testCode &&
+             data.testCode is string && data.testCode == testCode &&
+             isValidString(data.teacherId, 1, 128) &&
+             isValidStudentIdentity(data.student) &&
+             isValidList(data.records, 200) &&
+             (!('inProgressAttempts' in data) || isValidList(data.inProgressAttempts, 50)) &&
+             isNonNegativeNumber(data.submittedAt) &&
+             isNonNegativeNumber(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Classroom tests owned by teachers; active tests can be fetched individually by exact code
+    match /tests/{testCode} {
+      // Allow single-doc lookup for active tests (tablets), non-existent docs (collision/not-found checks), or owning teacher
+      allow get: if resource == null ||
+                    resource.data.isActive == true ||
+                    isOwner(resource.data.teacherId);
+
+      // Teachers can only list their own tests (prevents cross-teacher or public enumeration)
+      allow list: if isOwner(resource.data.teacherId);
+
+      // Only the authenticated teacher can create a test under their own teacherId
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       request.resource.data.teacherId == request.auth.uid &&
+                       isValidClassroomTest(request.resource.data, testCode);
+
+      // Only the owning teacher can update their test, preserving immutable identity/creation fields
+      allow update: if isOwner(resource.data.teacherId) &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['teacherId', 'id', 'code', 'createdAt']) &&
+                       isValidClassroomTest(request.resource.data, testCode);
+
+      // Only the owning teacher can delete their test
+      allow delete: if isOwner(resource.data.teacherId);
+
+      // Student submissions under a classroom test
+      match /submissions/{submissionId} {
+        // Strict per-teacher isolation; unauthenticated tablets can never read any submissions
+        allow read: if isParentTestOwner(testCode) &&
+                       resource.data.teacherId == request.auth.uid;
+
+        // Student tablets (authenticated or unauthenticated) can submit only to an active parent test
+        allow create: if isParentTestActive(testCode) &&
+                         isValidStudentSubmission(request.resource.data, testCode, submissionId) &&
+                         request.resource.data.teacherId == getParentTest(testCode).data.teacherId;
+
+        // Student tablets can update their own deviceSessionId doc while parent test remains active
+        allow update: if isParentTestActive(testCode) &&
+                         isValidStudentSubmission(request.resource.data, testCode, submissionId) &&
+                         request.resource.data.teacherId == getParentTest(testCode).data.teacherId &&
+                         areImmutableFieldsUnchanged(['id', 'deviceSessionId', 'testId', 'testCode', 'teacherId']);
+
+        // Only the owning teacher of the parent test can delete submissions
+        allow delete: if isParentTestOwner(testCode);
+      }
+    }
+
+    // Default deny catch-all for any other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
