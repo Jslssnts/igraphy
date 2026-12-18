@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useImperativeHandle, forwardRef, useCallback, useMemo } from 'react';
 import type { LetterData, LetterDefinition } from './letters';
+import type { RecordedPoint, RecordedStroke } from './types/practiceHistory';
 
 export interface Point {
     x: number;
@@ -9,7 +10,7 @@ export interface Point {
 export interface WritingPracticeProps {
     letter: LetterData | LetterDefinition;
     showGuides?: boolean;
-    onComplete?: (finalAccuracy?: number) => void;
+    onComplete?: (finalAccuracy: number, recordedStrokes: RecordedStroke[], durationMs: number) => void;
     onStrokeError?: () => void;
     onAccuracyChange?: (accuracy: number) => void;
 }
@@ -20,16 +21,15 @@ export interface WritingPracticeRef {
 
 const CANVAS_SIZE = 420;
 const STROKE_WIDTH = 34;
-const MAX_DEVIATION_DISTANCE = 52; // Distancia máxima permitida antes de marcar error
-const END_POINT_TOLERANCE = 55; // Margen permitido al levantar el dedo al final del trazo
-const COMPLETION_THRESHOLD = 0.78; // Porcentaje mínimo del trazo recorrido
-const ARROW_SPACING = 38; // Separación en píxeles entre flechas a lo largo del trazo
+const MAX_DEVIATION_DISTANCE = 52;
+const END_POINT_TOLERANCE = 55;
+const COMPLETION_THRESHOLD = 0.78;
+const ARROW_SPACING = 38;
 
 function getDistance(p1: Point, p2: Point): number {
     return Math.hypot(p1.x - p2.x, p1.y - p2.y);
 }
 
-// Distancia mínima global al trazo (para comprobar desvío y precisión)
 function getGlobalMinDistance(point: Point, strokePoints: Point[]): number {
     let minDist = Infinity;
     for (let i = 0; i < strokePoints.length; i++) {
@@ -41,7 +41,6 @@ function getGlobalMinDistance(point: Point, strokePoints: Point[]): number {
     return minDist;
 }
 
-// Convierte la distancia (0 px .. MAX_DEVIATION_DISTANCE px) en un porcentaje 0..100
 function distanceToPointScore(distance: number): number {
     const clamped = Math.min(Math.max(distance, 0), MAX_DEVIATION_DISTANCE);
     if (clamped <= 5) return 100;
@@ -49,7 +48,6 @@ function distanceToPointScore(distance: number): number {
     return Math.round(100 * (1 - (clamped - 5) / effectiveRange));
 }
 
-// Busca el punto más cercano avanzando secuencialmente desde `currentProgressIndex`
 function findSequentialProgressIndex(
     point: Point,
     strokePoints: Point[],
@@ -73,7 +71,6 @@ function findSequentialProgressIndex(
     return Math.max(currentProgressIndex, bestIdx);
 }
 
-// Convierte cada cadena SVG `d` en una secuencia densa de puntos {x, y}
 function sampleSvgPath(d: string, step = 4): Point[] {
     if (typeof document === 'undefined') return [];
     const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -90,7 +87,6 @@ function sampleSvgPath(d: string, step = 4): Point[] {
     return points;
 }
 
-// Dibuja una flecha orientada en una posición y ángulo concretos
 function drawDirectionArrow(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, color: string) {
     ctx.save();
     ctx.translate(x, y);
@@ -111,12 +107,11 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
         const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
         const [currentStrokeIndex, setCurrentStrokeIndex] = useState<number>(0);
-        const [completedStrokes, setCompletedStrokes] = useState<Point[][]>([]);
-        const [activeUserPoints, setActiveUserPoints] = useState<Point[]>([]);
+        const [completedStrokes, setCompletedStrokes] = useState<RecordedPoint[][]>([]);
+        const [activeUserPoints, setActiveUserPoints] = useState<RecordedPoint[]>([]);
         const [isDrawing, setIsDrawing] = useState<boolean>(false);
         const [hasError, setHasError] = useState<boolean>(false);
 
-        // Guardamos los callbacks en refs para evitar que cambios de referencia reinicien el lienzo
         const onAccuracyChangeRef = useRef(onAccuracyChange);
         onAccuracyChangeRef.current = onAccuracyChange;
 
@@ -126,10 +121,10 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
         const onCompleteRef = useRef(onComplete);
         onCompleteRef.current = onComplete;
 
-        // Refs para rastrear el progreso secuencial y las puntuaciones acumuladas sin latencia
         const progressIndexRef = useRef<number>(0);
         const completedScoresRef = useRef<number[]>([]);
         const activePointScoresRef = useRef<number[]>([]);
+        const letterStartTimeRef = useRef<number | null>(null);
 
         const rawPathStrings = useMemo(() => {
             if (!letter) return [];
@@ -161,7 +156,6 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             return Math.round(total);
         }, []);
 
-        // Sin dependencias de callbacks: solo reinicia cuando cambia la letra o se llama a reset()
         const resetPractice = useCallback(() => {
             setCurrentStrokeIndex(0);
             setCompletedStrokes([]);
@@ -171,6 +165,7 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             progressIndexRef.current = 0;
             completedScoresRef.current = [];
             activePointScoresRef.current = [];
+            letterStartTimeRef.current = null;
             onAccuracyChangeRef.current?.(100);
         }, []);
 
@@ -182,7 +177,6 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             resetPractice();
         }, [letter, resetPractice]);
 
-        // Renderizado del lienzo
         useEffect(() => {
             const canvas = canvasRef.current;
             if (!canvas) return;
@@ -191,7 +185,7 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
 
             ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
-            // 1. Pauta caligráfica de fondo
+            // 1. Pauta caligráfica
             ctx.save();
             ctx.strokeStyle = '#e2e8f0';
             ctx.lineWidth = 2;
@@ -204,7 +198,7 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             });
             ctx.restore();
 
-            // 2. Silueta base de todos los trazos SVG de la letra
+            // 2. Silueta base de todos los trazos SVG
             rawPathStrings.forEach((d, idx) => {
                 ctx.save();
                 ctx.strokeStyle = idx === currentStrokeIndex && showGuides ? '#cbd5e1' : '#e2e8f0';
@@ -215,7 +209,7 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 ctx.restore();
             });
 
-            // 3. Trazos ya completados correctamente (en verde)
+            // 3. Trazos completados en verde
             completedStrokes.forEach((userStroke) => {
                 if (userStroke.length < 2) return;
                 ctx.save();
@@ -232,7 +226,7 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 ctx.restore();
             });
 
-            // 4. Guías completas (línea guía + flechas a lo largo de todo el trazo)
+            // 4. Guías del trazo activo
             if (showGuides && currentStrokeIndex < sampledStrokes.length) {
                 const activeTargetStroke = sampledStrokes[currentStrokeIndex];
                 const activeRawPath = rawPathStrings[currentStrokeIndex];
@@ -274,7 +268,7 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 }
             }
 
-            // 5. Trazo en curso del usuario (azul normal o rojo si se salió)
+            // 5. Trazo activo en curso
             if (activeUserPoints.length > 1) {
                 ctx.save();
                 ctx.strokeStyle = hasError ? '#dc2626' : '#2563eb';
@@ -320,8 +314,8 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             const scaleX = CANVAS_SIZE / rect.width;
             const scaleY = CANVAS_SIZE / rect.height;
             return {
-                x: (e.clientX - rect.left) * scaleX,
-                y: (e.clientY - rect.top) * scaleY,
+                x: Math.round((e.clientX - rect.left) * scaleX * 10) / 10,
+                y: Math.round((e.clientY - rect.top) * scaleY * 10) / 10,
             };
         };
 
@@ -336,9 +330,15 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
 
             if (distToStart <= MAX_DEVIATION_DISTANCE) {
                 e.currentTarget.setPointerCapture(e.pointerId);
+                const now = performance.now();
+                if (letterStartTimeRef.current === null) {
+                    letterStartTimeRef.current = now;
+                }
+                const elapsed = Math.round(now - letterStartTimeRef.current);
+
                 setHasError(false);
                 setIsDrawing(true);
-                setActiveUserPoints([pt]);
+                setActiveUserPoints([{ ...pt, t: elapsed }]);
                 progressIndexRef.current = findSequentialProgressIndex(pt, targetStroke, 0);
 
                 const minDist = getGlobalMinDistance(pt, targetStroke);
@@ -353,12 +353,13 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             const pt = getCanvasCoordinates(e);
             const targetStroke = sampledStrokes[currentStrokeIndex];
             const minDist = getGlobalMinDistance(pt, targetStroke);
+            const elapsed =
+                letterStartTimeRef.current !== null ? Math.round(performance.now() - letterStartTimeRef.current) : 0;
 
-            // Si se aleja demasiado de la letra: cambia a rojo, se detiene y llama al callback de error
             if (minDist > MAX_DEVIATION_DISTANCE) {
                 setHasError(true);
                 setIsDrawing(false);
-                setActiveUserPoints((prev) => [...prev, pt]);
+                setActiveUserPoints((prev) => [...prev, { ...pt, t: elapsed }]);
                 activePointScoresRef.current.push(0);
                 onAccuracyChangeRef.current?.(calculateOverallAccuracy());
                 onStrokeErrorRef.current?.();
@@ -374,7 +375,7 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             activePointScoresRef.current.push(distanceToPointScore(minDist));
             onAccuracyChangeRef.current?.(calculateOverallAccuracy());
 
-            setActiveUserPoints((prev) => [...prev, pt]);
+            setActiveUserPoints((prev) => [...prev, { ...pt, t: elapsed }]);
         };
 
         const handlePointerUp = () => {
@@ -414,13 +415,20 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 setCurrentStrokeIndex(nextIndex);
 
                 if (nextIndex >= sampledStrokes.length) {
-                    onCompleteRef.current?.(currentOverall);
+                    const recordedStrokes: RecordedStroke[] = nextCompleted.map((pts) => ({ points: pts }));
+                    const lastStroke = nextCompleted[nextCompleted.length - 1];
+                    const totalDuration =
+                        lastStroke && lastStroke.length > 0 ? lastStroke[lastStroke.length - 1].t : 1000;
+
+                    onCompleteRef.current?.(currentOverall, recordedStrokes, totalDuration);
                 }
             } else {
-                // Si levantó el dedo antes de terminar el trazo, reinicia el intento actual
                 setActiveUserPoints([]);
                 progressIndexRef.current = 0;
                 activePointScoresRef.current = [];
+                if (completedStrokes.length === 0) {
+                    letterStartTimeRef.current = null;
+                }
                 onAccuracyChangeRef.current?.(calculateOverallAccuracy());
             }
         };
