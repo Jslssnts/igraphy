@@ -221,6 +221,21 @@
   animation: slideInToast 0.25s ease-out;
 }
 
+.success-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background-color: #059669;
+  color: #ffffff;
+  padding: 14px 22px;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  box-shadow: 0 10px 25px rgba(5, 150, 105, 0.3);
+  z-index: 1000;
+  animation: slideInToast 0.25s ease-out;
+}
+
 @keyframes slideInToast {
   from {
     opacity: 0;

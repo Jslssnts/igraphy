@@ -125,6 +125,11 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
         const completedScoresRef = useRef<number[]>([]);
         const activePointScoresRef = useRef<number[]>([]);
         const letterStartTimeRef = useRef<number | null>(null);
+        const attemptHistoryRef = useRef<RecordedStroke[]>([]);
+        const activeUserPointsRef = useRef<RecordedPoint[]>([]);
+        const isDrawingRef = useRef<boolean>(false);
+        const hasErrorRef = useRef<boolean>(false);
+        const activeErrorModeRef = useRef<'wrong-start' | null>(null);
 
         const rawPathStrings = useMemo(() => {
             if (!letter) return [];
@@ -166,6 +171,11 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             completedScoresRef.current = [];
             activePointScoresRef.current = [];
             letterStartTimeRef.current = null;
+            attemptHistoryRef.current = [];
+            activeUserPointsRef.current = [];
+            isDrawingRef.current = false;
+            hasErrorRef.current = false;
+            activeErrorModeRef.current = null;
             onAccuracyChangeRef.current?.(100);
         }, []);
 
@@ -282,6 +292,13 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 }
                 ctx.stroke();
                 ctx.restore();
+            } else if (activeUserPoints.length === 1 && hasError) {
+                ctx.save();
+                ctx.fillStyle = '#dc2626';
+                ctx.beginPath();
+                ctx.arc(activeUserPoints[0].x, activeUserPoints[0].y, STROKE_WIDTH / 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
             }
 
             // 6. Círculo numerado de inicio
@@ -326,40 +343,80 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             const targetStroke = sampledStrokes[currentStrokeIndex];
             if (!targetStroke || targetStroke.length === 0) return;
 
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const now = performance.now();
+            if (letterStartTimeRef.current === null) {
+                letterStartTimeRef.current = now;
+            }
+            const elapsed = Math.round(now - letterStartTimeRef.current);
+            const startPts: RecordedPoint[] = [{ ...pt, t: elapsed }];
+
             const distToStart = getDistance(pt, targetStroke[0]);
 
             if (distToStart <= MAX_DEVIATION_DISTANCE) {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                const now = performance.now();
-                if (letterStartTimeRef.current === null) {
-                    letterStartTimeRef.current = now;
-                }
-                const elapsed = Math.round(now - letterStartTimeRef.current);
+                activeErrorModeRef.current = null;
+                hasErrorRef.current = false;
+                isDrawingRef.current = true;
+                activeUserPointsRef.current = startPts;
 
                 setHasError(false);
                 setIsDrawing(true);
-                setActiveUserPoints([{ ...pt, t: elapsed }]);
+                setActiveUserPoints(startPts);
                 progressIndexRef.current = findSequentialProgressIndex(pt, targetStroke, 0);
 
                 const minDist = getGlobalMinDistance(pt, targetStroke);
                 activePointScoresRef.current = [distanceToPointScore(minDist)];
                 onAccuracyChangeRef.current?.(calculateOverallAccuracy());
+            } else {
+                // Inicio erróneo fuera del punto de comienzo: grabar el intento en rojo
+                activeErrorModeRef.current = 'wrong-start';
+                hasErrorRef.current = true;
+                isDrawingRef.current = true;
+                activeUserPointsRef.current = startPts;
+
+                setHasError(true);
+                setIsDrawing(true);
+                setActiveUserPoints(startPts);
+                onStrokeErrorRef.current?.();
             }
         };
 
         const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-            if (!isDrawing || hasError || currentStrokeIndex >= sampledStrokes.length) return;
+            if (!isDrawingRef.current || currentStrokeIndex >= sampledStrokes.length) return;
 
             const pt = getCanvasCoordinates(e);
-            const targetStroke = sampledStrokes[currentStrokeIndex];
-            const minDist = getGlobalMinDistance(pt, targetStroke);
             const elapsed =
                 letterStartTimeRef.current !== null ? Math.round(performance.now() - letterStartTimeRef.current) : 0;
 
+            if (activeErrorModeRef.current === 'wrong-start') {
+                const nextPts = [...activeUserPointsRef.current, { ...pt, t: elapsed }];
+                activeUserPointsRef.current = nextPts;
+                setActiveUserPoints(nextPts);
+                return;
+            }
+
+            if (hasErrorRef.current) return;
+
+            const targetStroke = sampledStrokes[currentStrokeIndex];
+            const minDist = getGlobalMinDistance(pt, targetStroke);
+
             if (minDist > MAX_DEVIATION_DISTANCE) {
+                const nextPts = [...activeUserPointsRef.current, { ...pt, t: elapsed }];
+                activeUserPointsRef.current = nextPts;
+                hasErrorRef.current = true;
+                isDrawingRef.current = false;
+
                 setHasError(true);
                 setIsDrawing(false);
-                setActiveUserPoints((prev) => [...prev, { ...pt, t: elapsed }]);
+                setActiveUserPoints(nextPts);
+
+                attemptHistoryRef.current.push({
+                    points: [...nextPts],
+                    strokeIndex: currentStrokeIndex,
+                    status: 'error',
+                    reason: 'deviation',
+                });
+
                 activePointScoresRef.current.push(0);
                 onAccuracyChangeRef.current?.(calculateOverallAccuracy());
                 onStrokeErrorRef.current?.();
@@ -375,20 +432,37 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
             activePointScoresRef.current.push(distanceToPointScore(minDist));
             onAccuracyChangeRef.current?.(calculateOverallAccuracy());
 
-            setActiveUserPoints((prev) => [...prev, { ...pt, t: elapsed }]);
+            const nextPts = [...activeUserPointsRef.current, { ...pt, t: elapsed }];
+            activeUserPointsRef.current = nextPts;
+            setActiveUserPoints(nextPts);
         };
 
         const handlePointerUp = () => {
-            if (!isDrawing) return;
+            if (!isDrawingRef.current) return;
+            isDrawingRef.current = false;
             setIsDrawing(false);
 
-            if (hasError || currentStrokeIndex >= sampledStrokes.length) return;
+            if (activeErrorModeRef.current === 'wrong-start') {
+                activeErrorModeRef.current = null;
+                if (activeUserPointsRef.current.length > 0) {
+                    attemptHistoryRef.current.push({
+                        points: [...activeUserPointsRef.current],
+                        strokeIndex: currentStrokeIndex,
+                        status: 'error',
+                        reason: 'wrong-start',
+                    });
+                }
+                return;
+            }
+
+            if (hasErrorRef.current || currentStrokeIndex >= sampledStrokes.length) return;
 
             const targetStroke = sampledStrokes[currentStrokeIndex];
             const totalSegments = Math.max(1, targetStroke.length - 1);
             const progressRatio = progressIndexRef.current / totalSegments;
 
-            const lastUserPoint = activeUserPoints[activeUserPoints.length - 1];
+            const currentPoints = activeUserPointsRef.current;
+            const lastUserPoint = currentPoints[currentPoints.length - 1];
             const targetEndPoint = targetStroke[targetStroke.length - 1];
             const reachedEnd =
                 lastUserPoint && getDistance(lastUserPoint, targetEndPoint) <= END_POINT_TOLERANCE;
@@ -406,8 +480,15 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 const currentOverall = calculateOverallAccuracy();
                 onAccuracyChangeRef.current?.(currentOverall);
 
-                const nextCompleted = [...completedStrokes, activeUserPoints];
+                attemptHistoryRef.current.push({
+                    points: [...currentPoints],
+                    strokeIndex: currentStrokeIndex,
+                    status: 'completed',
+                });
+
+                const nextCompleted = [...completedStrokes, currentPoints];
                 setCompletedStrokes(nextCompleted);
+                activeUserPointsRef.current = [];
                 setActiveUserPoints([]);
                 progressIndexRef.current = 0;
 
@@ -415,20 +496,30 @@ export const WritingPractice = forwardRef<WritingPracticeRef, WritingPracticePro
                 setCurrentStrokeIndex(nextIndex);
 
                 if (nextIndex >= sampledStrokes.length) {
-                    const recordedStrokes: RecordedStroke[] = nextCompleted.map((pts) => ({ points: pts }));
-                    const lastStroke = nextCompleted[nextCompleted.length - 1];
-                    const totalDuration =
-                        lastStroke && lastStroke.length > 0 ? lastStroke[lastStroke.length - 1].t : 1000;
+                    const recordedStrokes: RecordedStroke[] = attemptHistoryRef.current.map((s) => ({
+                        ...s,
+                        points: [...s.points],
+                    }));
+                    const totalDuration = recordedStrokes.reduce((maxT, stroke) => {
+                        const lastPt = stroke.points[stroke.points.length - 1];
+                        return lastPt ? Math.max(maxT, lastPt.t) : maxT;
+                    }, 0);
 
                     onCompleteRef.current?.(currentOverall, recordedStrokes, totalDuration);
                 }
             } else {
+                if (currentPoints.length > 0) {
+                    attemptHistoryRef.current.push({
+                        points: [...currentPoints],
+                        strokeIndex: currentStrokeIndex,
+                        status: 'error',
+                        reason: 'incomplete',
+                    });
+                }
+                activeUserPointsRef.current = [];
                 setActiveUserPoints([]);
                 progressIndexRef.current = 0;
                 activePointScoresRef.current = [];
-                if (completedStrokes.length === 0) {
-                    letterStartTimeRef.current = null;
-                }
                 onAccuracyChangeRef.current?.(calculateOverallAccuracy());
             }
         };

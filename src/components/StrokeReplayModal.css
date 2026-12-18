@@ -57,6 +57,55 @@
   background-color: #f1f5f9;
 }
 
+.replay-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 1.25rem;
+  border-bottom: 1px solid #f1f5f9;
+  background-color: #ffffff;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.replay-legend-items {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.replay-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.replay-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.replay-dot.ok {
+  background-color: #16a34a;
+}
+
+.replay-dot.err {
+  background-color: #dc2626;
+}
+
+.replay-error-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: #334155;
+}
+
 .replay-canvas-box {
   padding: 1.25rem;
   display: flex;

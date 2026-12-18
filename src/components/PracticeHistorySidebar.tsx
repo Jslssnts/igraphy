@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { CompletedLetterRecord } from '../types/practiceHistory';
 import './PracticeHistorySidebar.css';
 
@@ -6,6 +6,8 @@ interface PracticeHistorySidebarProps {
     records: CompletedLetterRecord[];
     selectedRecordId: string | null;
     onSelectRecord: (record: CompletedLetterRecord) => void;
+    onExportSession: () => void;
+    onImportSession: (file: File) => void;
 }
 
 function formatTime(timestamp: number): string {
@@ -17,7 +19,19 @@ export const PracticeHistorySidebar: React.FC<PracticeHistorySidebarProps> = ({
     records,
     selectedRecordId,
     onSelectRecord,
+    onExportSession,
+    onImportSession,
 }) => {
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            onImportSession(file);
+        }
+        e.target.value = '';
+    };
+
     return (
         <aside className="history-sidebar" aria-label="Historial de letras completadas">
             <div className="history-sidebar-header">
@@ -25,10 +39,38 @@ export const PracticeHistorySidebar: React.FC<PracticeHistorySidebarProps> = ({
                 <span className="history-count-badge">{records.length}</span>
             </div>
 
+            <div className="history-io-bar">
+                <button
+                    type="button"
+                    className="history-io-btn export"
+                    onClick={onExportSession}
+                    disabled={records.length === 0}
+                    title="Exportar archivo JSON con todos los intentos de trazos de la sesión"
+                >
+                    ⬇ Exportar sesión
+                </button>
+                <button
+                    type="button"
+                    className="history-io-btn import"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Importar reproducciones de letras desde un archivo JSON"
+                >
+                    ⬆ Importar
+                </button>
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleFileChange}
+                    style={{ display: 'none' }}
+                    aria-label="Seleccionar archivo JSON de sesión para importar"
+                />
+            </div>
+
             {records.length === 0 ? (
                 <div className="history-empty">
                     <p>Aún no has completado ninguna letra en esta sesión.</p>
-                    <span>Completa una letra para grabar su trazo y reproducirlo aquí.</span>
+                    <span>Completa una letra para grabar todos sus trazos o importa una sesión guardada.</span>
                 </div>
             ) : (
                 <ul className="history-list">
@@ -36,6 +78,7 @@ export const PracticeHistorySidebar: React.FC<PracticeHistorySidebarProps> = ({
                         const isSelected = item.id === selectedRecordId;
                         const accClass =
                             item.accuracy >= 80 ? 'high' : item.accuracy >= 50 ? 'medium' : 'low';
+                        const errorCount = item.strokes.filter((s) => s.status === 'error').length;
 
                         return (
                             <li key={item.id}>
@@ -43,13 +86,18 @@ export const PracticeHistorySidebar: React.FC<PracticeHistorySidebarProps> = ({
                                     type="button"
                                     className={`history-item-btn ${isSelected ? 'selected' : ''}`}
                                     onClick={() => onSelectRecord(item)}
-                                    title={`Reproducir trazo de "${item.char}" (${item.accuracy}%)`}
+                                    title={`Reproducir trazo de "${item.char}" (${item.accuracy}%${errorCount > 0 ? `, ${errorCount} errores` : ''})`}
                                 >
                                     <span className="history-index">#{idx + 1}</span>
                                     <span className="history-char-box">{item.char}</span>
                                     <div className="history-meta">
                                         <span className={`history-accuracy ${accClass}`}>
-                                            {item.accuracy}% precisión
+                                            {item.accuracy}%
+                                            {errorCount > 0 && (
+                                                <span className="history-error-pill">
+                                                    {' '}· {errorCount} {errorCount === 1 ? 'error' : 'errores'}
+                                                </span>
+                                            )}
                                         </span>
                                         <span className="history-time">{formatTime(item.completedAt)}</span>
                                     </div>
